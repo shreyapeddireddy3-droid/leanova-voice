@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Book a demo — Leanova Voice</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="nav"></div>
+<script src="/common.js"></script>
+<div class="split">
+  <div class="split-left">
+    <span class="eyebrow">Book a demo</span>
+    <h1 style="font-size:clamp(34px,4.4vw,54px)">See your AI receptionist in action.</h1>
+    <p style="font-size:18px">In 20 minutes we'll show you how Leanova Voice answers calls, books appointments and captures leads for your industry.</p>
+    <ul class="checklist">
+      <li>A live demo built for your industry</li>
+      <li>Setup plan and pricing for your call volume</li>
+      <li>Phone number and integration options</li>
+    </ul>
+    <div style="margin-top:28px;max-width:420px" id="scene"></div>
+  </div>
+  <div class="split-right">
+    <form id="f" novalidate>
+      <h2 style="font-size:28px">Talk to our team</h2>
+      <p class="muted">Fill in your details and we'll get back to you within one business day.</p>
+      <div class="form-msg" id="msg"></div>
+      <div class="row2">
+        <div class="field"><label>First name <span class="req">*</span></label><input name="firstName" required autocomplete="given-name"></div>
+        <div class="field"><label>Last name <span class="req">*</span></label><input name="lastName" required autocomplete="family-name"></div>
+      </div>
+      <div class="field"><label>Work email <span class="req">*</span></label><input name="email" type="email" required autocomplete="email"></div>
+      <div class="field"><label>Phone number</label><input name="phone" type="tel" autocomplete="tel"></div>
+      <div class="row2">
+        <div class="field"><label>Company <span class="req">*</span></label><input name="company" required autocomplete="organization"></div>
+        <div class="field"><label>Website</label><input name="website" placeholder="yourcompany.com"></div>
+      </div>
+      <div class="row2">
+        <div class="field"><label>Industry</label><select name="industry" id="ind"></select></div>
+        <div class="field"><label>Calls per month</label>
+          <select name="callVolume"><option>Under 500</option><option>500 – 2,000</option><option>2,000 – 10,000</option><option>10,000+</option></select></div>
+      </div>
+      <div class="field"><label>Team size</label>
+        <select name="teamSize"><option>1 – 10</option><option>11 – 50</option><option>51 – 200</option><option>200+</option></select></div>
+      <div class="field"><label>How can we help?</label><textarea name="message" placeholder="Tell us what you want the AI receptionist to do"></textarea></div>
+      <button class="btn btn-dark" style="width:100%" id="btn">Book my demo</button>
+      <p class="powered" style="margin-top:14px;text-align:center">Powered by <b>Leanova</b></p>
+    </form>
+  </div>
+</div>
+<script>
+  const params = new URLSearchParams(location.search);
+  document.getElementById('ind').innerHTML = industryOptions(params.get('industry') || '');
+  const sc = () => { const k = document.getElementById('ind').value; document.getElementById('scene').innerHTML = domainScene(DOMAINS.find(d => d.key === k)); };
+  document.getElementById('ind').onchange = sc; sc();
+  document.getElementById('f').onsubmit = async e => {
+    e.preventDefault();
+    const msg = document.getElementById('msg'), btn = document.getElementById('btn');
+    const data = Object.fromEntries(new FormData(e.target));
+    btn.disabled = true; btn.textContent = 'Sending…';
+    try {
+      await postJSON('/api/demo', data);
+      e.target.innerHTML = `<div style="text-align:center;padding:40px 0"><div style="font-size:54px">🎉</div><h2>Thanks, ${esc(data.firstName)}!</h2>
+        <p>Your demo request is in. Our team will contact you at <b>${esc(data.email)}</b> within one business day.</p>
+        <p class="muted">Want to try it now?</p><a class="btn btn-brand" href="/signup?industry=${esc(data.industry)}">Create your free agent →</a></div>`;
+    } catch (err) {
+      msg.className = 'form-msg err'; msg.textContent = err.message;
+      btn.disabled = false; btn.textContent = 'Book my demo';
+    }
+  };
+</script>
+</body>
+</html>

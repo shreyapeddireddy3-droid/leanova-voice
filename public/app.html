@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Workspace — Leanova Voice</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  body{background:var(--bg)}
+  .shell{display:grid;grid-template-columns:270px 1fr;min-height:100vh}
+  .side{background:#fff;border-right:1px solid var(--line);padding:20px 16px;display:flex;flex-direction:column;gap:14px;position:sticky;top:0;height:100vh;overflow:auto}
+  .ws-pill{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:10px}
+  .ws-av{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,var(--brand),var(--accent));color:#fff;display:grid;place-items:center;font-weight:800}
+  .ws-pill small{display:block;color:var(--muted);font-size:12px}
+  .ws-pill b{font-size:15px}
+  .gs{border:1px solid var(--line);border-radius:12px;padding:12px}
+  .gs-head{display:flex;justify-content:space-between;font-weight:700;font-size:14px;margin-bottom:6px}
+  .gs-bar{height:6px;border-radius:9px;background:var(--line);overflow:hidden;margin-bottom:8px}.gs-bar i{display:block;height:100%;background:var(--brand);transition:.4s}
+  .gs li{list-style:none;display:flex;gap:8px;align-items:center;font-size:14px;padding:5px 0;color:var(--ink2);cursor:pointer}
+  .gs ul{padding:0;margin:0}
+  .gs li .c{width:18px;height:18px;border-radius:50%;border:1.5px dashed #94A3B8;flex:none;display:grid;place-items:center;font-size:11px}
+  .gs li.done{color:#94A3B8;text-decoration:line-through}.gs li.done .c{border:none;background:var(--brand);color:#fff}
+  .gs li.lock{opacity:.5;cursor:default}
+  .menu a{display:flex;gap:10px;align-items:center;padding:9px 12px;border-radius:10px;text-decoration:none;font-weight:600;color:var(--ink2);font-size:15px}
+  .menu a.on,.menu a:hover{background:var(--brand-l);color:var(--brand-d)}
+  .side-foot{margin-top:auto;border-top:1px solid var(--line);padding-top:12px;font-size:13px}
+  .main{padding:28px 36px;max-width:1100px;width:100%}
+  .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:22px;gap:12px;flex-wrap:wrap}
+  .status{display:inline-flex;gap:8px;align-items:center;font-weight:700;font-size:13px;padding:6px 12px;border-radius:99px;background:var(--brand-l);color:var(--brand-d)}
+  .status.busy{background:#FEF3C7;color:#92400E}.status.err{background:#FEE2E2;color:var(--danger)}
+  .chat{background:#fff;border:1px solid var(--line);border-radius:16px;display:flex;flex-direction:column;height:calc(100vh - 170px);min-height:460px}
+  .chat-log{flex:1;overflow:auto;padding:22px}
+  .msg{max-width:80%;margin-bottom:14px;white-space:pre-wrap;font-size:15px}
+  .msg.u{margin-left:auto;background:var(--ink);color:#fff;padding:11px 15px;border-radius:16px 16px 4px 16px}
+  .msg.a{background:var(--bg);padding:12px 16px;border-radius:16px 16px 16px 4px;border:1px solid var(--line)}
+  .msg .src{margin-top:8px;font-size:12px;color:var(--muted)}.msg .src a{color:var(--brand-d)}
+  .chat-in{border-top:1px solid var(--line);padding:14px;display:flex;gap:10px}
+  .chat-in input{border-radius:99px}
+  .chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+  .chip{border:1px solid var(--line);background:#fff;border-radius:99px;padding:7px 13px;font:inherit;font-size:13px;cursor:pointer;font-weight:600}
+  .chip:hover{border-color:var(--brand);color:var(--brand-d)}
+  .page-row{display:flex;justify-content:space-between;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+  .page-row a{font-weight:700;text-decoration:none}.page-row small{color:var(--muted)}
+  table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:12px 10px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:700;font-size:12px;text-transform:uppercase}
+  tr.click{cursor:pointer}tr.click:hover{background:var(--bg)}
+  .talk-box{text-align:center;padding:40px 20px}
+  .orb{width:140px;height:140px;border-radius:50%;margin:0 auto 22px;background:radial-gradient(circle at 35% 30%,#5EEAD4,var(--brand) 55%,#0E1726);box-shadow:0 0 0 14px var(--brand-l);animation:orb 3s ease-in-out infinite}
+  @keyframes orb{50%{transform:scale(1.05);box-shadow:0 0 0 22px var(--brand-l)}}
+  code.box{display:block;background:var(--ink);color:#E2E8F0;padding:14px;border-radius:10px;font-size:13px;overflow:auto;white-space:pre}
+  .note{background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;padding:12px 14px;border-radius:10px;font-size:14px;margin-bottom:16px}
+  @media(max-width:880px){.shell{grid-template-columns:1fr}.side{position:static;height:auto}.main{padding:20px}}
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="side">
+    <a class="logo" href="/"><span class="logo-mark">◐</span>Leanova<small>Voice</small></a>
+    <div class="ws-pill"><div class="ws-av" id="ws-av">L</div><div><small>Workspace</small><b id="ws-name">…</b></div></div>
+    <div class="gs"><div class="gs-head"><span>🚀 Getting started</span><span id="gs-count">0/6</span></div>
+      <div class="gs-bar"><i id="gs-bar" style="width:0"></i></div><ul id="gs-list"></ul></div>
+    <nav class="menu">
+      <a href="#home" data-tab="home">✨ Assistant</a>
+      <a href="#agent" data-tab="agent">🎙️ Your agent</a>
+      <a href="#knowledge" data-tab="knowledge">📚 Knowledge</a>
+      <a href="#calls" data-tab="calls">📞 Conversations</a>
+      <a href="#share" data-tab="share">🔗 Share &amp; embed</a>
+    </nav>
+    <div class="side-foot"><div id="user-email" class="muted"></div>
+      <a href="#" id="logout" style="font-weight:600">Log out</a>
+      <p class="powered" style="margin-top:12px">Powered by <b>Leanova</b></p></div>
+  </aside>
+  <main class="main" id="main"></main>
+</div>
+<script src="/common.js"></script>
+<script src="/leanova-call.js"></script>
+<script>
+let ME = null, TAB = 'home', CHAT = [];
+const $ = s => document.querySelector(s);
+
+async function api(url, opts = {}) {
+  const r = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opts });
+  if (r.status === 401) { location.href = '/login'; throw new Error('login'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Something went wrong');
+  return j;
+}
+async function load() {
+  ME = await api('/api/me');
+  const w = ME.workspace;
+  $('#ws-name').textContent = w.company; $('#ws-av').textContent = w.company[0].toUpperCase();
+  $('#user-email').textContent = ME.user.email;
+  renderChecklist();
+  return w;
+}
+function steps() {
+  const w = ME.workspace, c = w.checklist || {};
+  return [
+    { k: 'ws', t: 'Create your workspace', done: true },
+    { k: 'read', t: 'Read your website', done: w.pages.length > 0, tab: 'knowledge' },
+    { k: 'asked', t: 'Ask a question', done: !!c.asked, tab: 'home' },
+    { k: 'talk', t: 'Talk to your agent', done: !!c.talk, tab: 'agent' },
+    { k: 'custom', t: 'Customize the greeting', done: !!c.custom, tab: 'agent' },
+    { k: 'share', t: 'Share your agent', done: !!c.share, tab: 'share' },
+    { k: 'phone', t: 'Add a phone number', lock: true },
+  ];
+}
+function renderChecklist() {
+  const s = steps(), open = s.filter(x => !x.lock), n = open.filter(x => x.done).length;
+  $('#gs-count').textContent = `${n}/${open.length}`;
+  $('#gs-bar').style.width = (100 * n / open.length) + '%';
+  $('#gs-list').innerHTML = s.map(x => `<li class="${x.done ? 'done' : ''} ${x.lock ? 'lock' : ''}" data-tab="${x.tab || ''}"><span class="c">${x.done ? '✓' : x.lock ? '🔒' : ''}</span>${x.t}</li>`).join('');
+  document.querySelectorAll('#gs-list li[data-tab]').forEach(li => li.dataset.tab && (li.onclick = () => (location.hash = li.dataset.tab)));
+}
+async function mark(key) { if (!ME.workspace.checklist[key]) { ME.workspace.checklist[key] = true; renderChecklist(); api('/api/workspace/checklist', { method: 'POST', body: JSON.stringify({ key }) }); } }
+
+function statusBadge(w) {
+  if (w.status === 'reading') return `<span class="status busy">⏳ Reading your website…</span>`;
+  if (w.status === 'creating-agent') return `<span class="status busy">⏳ Creating your voice agent…</span>`;
+  if (w.status === 'error') return `<span class="status err">⚠ ${esc(w.error || 'Error')}</span>`;
+  return `<span class="status">● Agent ready</span>`;
+}
+function header(title, sub) {
+  return `<div class="top"><div><h2 style="font-size:28px;margin:0">${title}</h2><p class="muted" style="margin:4px 0 0">${sub}</p></div>${statusBadge(ME.workspace)}</div>`;
+}
+
+// ---------- tabs ----------
+const TABS = {
+  home() {
+    const w = ME.workspace;
+    if (!CHAT.length) CHAT.push({ r: 'a', t: w.pages.length
+      ? `Hi ${ME.user.name.split(' ')[0]}! I've read ${w.pages.length} pages of ${w.website}. Ask me anything about ${w.company}, and your voice agent will answer callers the same way.`
+      : `Hi ${ME.user.name.split(' ')[0]}! I'm reading ${w.website} right now. This takes about 30 seconds…` });
+    return header('Leanova Assistant', `Ask questions. Answers come from ${esc(w.company)}'s website.`) + `
+      <div class="chat"><div class="chat-log" id="log"></div>
+      <div style="padding:0 14px"><div class="chips">${['What services do you offer?', 'What are your timings?', 'How can I contact you?', 'Where are you located?', 'What are your prices?'].map(q => `<button class="chip">${q}</button>`).join('')}</div></div>
+      <form class="chat-in" id="ask"><input id="q" placeholder="Ask anything about ${esc(w.company)}…" autocomplete="off"><button class="btn btn-dark">Ask</button></form></div>`;
+  },
+  agent() {
+    const w = ME.workspace;
+    const voice = ME.voiceEnabled && w.agentId
+      ? `<div class="talk-box" style="padding:20px 0"><h3>Talk to ${esc(w.agentName)}</h3><p class="muted">Start a call and speak, just like a caller would.</p><div id="call-here"></div></div>`
+      : `<div class="talk-box"><div class="orb" style="filter:grayscale(1)"></div><h3>Voice is not switched on yet</h3><p class="muted">${ME.voiceEnabled ? 'Your agent is being created. Refresh in a few seconds.' : 'The Leanova admin needs to add the ElevenLabs API key. Your agent settings below are saved and go live as soon as voice is on.'}</p></div>`;
+    return header('Your agent', `${esc(w.agentName)} · AI receptionist for ${esc(w.company)} · ${esc(w.industryLabel)}`) + `
+      <div class="grid2"><div class="card">${voice}</div>
+      <form class="card" id="agent-form"><h3>Agent settings</h3><div class="form-msg" id="amsg"></div>
+        <div class="field"><label>Agent name</label><input name="agentName" value="${esc(w.agentName)}"></div>
+        <div class="field"><label>Industry</label><select name="industry">${industryOptions(w.industry)}</select></div>
+        <div class="field"><label>Greeting (first thing the agent says)</label><textarea name="firstMessage">${esc(w.firstMessage)}</textarea></div>
+        <div class="field"><label>Extra instructions</label><textarea name="extraInstructions" placeholder="e.g. We are closed on Sundays. Always offer the 10% first-visit discount.">${esc(w.extraInstructions)}</textarea></div>
+        <button class="btn btn-dark" id="asave">Save changes</button></form></div>`;
+  },
+  knowledge() {
+    const w = ME.workspace;
+    return header('Knowledge', `What your agent learned from ${esc(w.website)}`) + `
+      <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+        <div><h3 style="margin:0">${w.pages.length} pages read</h3><p class="muted" style="margin:0">Changed your website? Read it again to update the agent.</p></div>
+        <button class="btn btn-line btn-sm" id="rebuild">↻ Read website again</button></div>
+        ${w.pages.map(p => `<div class="page-row"><div><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a><br><small>${esc(p.url)}</small>${p.desc ? `<p class="muted" style="margin:4px 0 0;font-size:14px">${esc(p.desc)}</p>` : ''}</div><small style="white-space:nowrap">${Math.round(p.chars / 100) / 10}k chars</small></div>`).join('') || '<p class="muted" style="margin-top:20px">Reading pages…</p>'}
+      </div><p class="muted" style="margin-top:14px">Want to add something that isn't on your website? Put it in <a href="#agent">Extra instructions</a>.</p>`;
+  },
+  calls() {
+    return header('Conversations', 'Every conversation with your agent, with transcript and summary.') + `<div class="card" id="calls-box"><p class="muted">Loading…</p></div>`;
+  },
+  share() {
+    const w = ME.workspace, link = `${location.origin}/talk/${w.id}`;
+    return header('Share & embed', 'Let customers talk to your agent from anywhere.') + `
+      <div class="card" style="margin-bottom:18px"><h3>Public link</h3><p class="muted">Send this link to anyone. It opens a page where they can talk to ${esc(w.agentName)}.</p>
+        <div style="display:flex;gap:10px"><input readonly value="${link}" id="plink"><button class="btn btn-dark btn-sm" id="copy">Copy</button></div></div>
+      <div class="card" style="margin-bottom:18px"><h3>Add to your website</h3><p class="muted">Paste this code before the &lt;/body&gt; tag of your website.</p>
+        <code class="box">${w.agentId ? esc(`<script src="${location.origin}/leanova-call.js" data-agent="${w.agentId}" data-name="${w.agentName}" async><\/script>`) : 'Available once voice is switched on.'}</code></div>
+      <div class="card"><h3>🔒 Phone number</h3><p class="muted" style="margin:0">Connect a real phone number so the agent answers calls. Available on the Growth plan. <a href="/demo">Talk to us</a>.</p></div>`;
+  },
+};
+
+// ---------- tab wiring ----------
+function bind() {
+  if (TAB === 'home') {
+    const log = $('#log');
+    const draw = () => {
+      log.innerHTML = CHAT.map(m => `<div class="msg ${m.r}">${esc(m.t)}${m.src?.length ? `<div class="src">Source: ${m.src.map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>`).join(' · ')}</div>` : ''}</div>`).join('');
+      log.scrollTop = log.scrollHeight;
+    };
+    draw();
+    const ask = async q => {
+      if (!q.trim()) return;
+      CHAT.push({ r: 'u', t: q }); CHAT.push({ r: 'a', t: '…' }); draw();
+      try { const a = await api('/api/ask', { method: 'POST', body: JSON.stringify({ question: q }) }); CHAT[CHAT.length - 1] = { r: 'a', t: a.answer, src: a.sources }; mark('asked'); }
+      catch (e) { CHAT[CHAT.length - 1] = { r: 'a', t: e.message }; }
+      draw();
+    };
+    $('#ask').onsubmit = e => { e.preventDefault(); ask($('#q').value); $('#q').value = ''; };
+    document.querySelectorAll('.chip').forEach(c => (c.onclick = () => ask(c.textContent)));
+  }
+  if (TAB === 'agent') {
+    if (ME.voiceEnabled && ME.workspace.agentId) {
+      const el = LeanovaCall.mount({ agentId: ME.workspace.agentId, name: ME.workspace.agentName, inline: $('#call-here') });
+      el.addEventListener('lnc:start', () => mark('talk'));
+    }
+    $('#agent-form').onsubmit = async e => {
+      e.preventDefault(); const b = $('#asave'), m = $('#amsg'); b.disabled = true; b.textContent = 'Saving…';
+      try {
+        const r = await api('/api/workspace/agent', { method: 'PATCH', body: JSON.stringify(Object.fromEntries(new FormData(e.target))) });
+        ME.workspace = r.workspace; mark('custom'); m.className = 'form-msg ok'; m.textContent = 'Saved. Your agent now uses these settings.';
+      } catch (err) { m.className = 'form-msg err'; m.textContent = err.message; }
+      b.disabled = false; b.textContent = 'Save changes';
+    };
+  }
+  if (TAB === 'knowledge') {
+    $('#rebuild').onclick = async () => { await api('/api/workspace/rebuild', { method: 'POST' }); ME.workspace.status = 'reading'; show(); poll(); };
+  }
+  if (TAB === 'calls') loadCalls();
+  if (TAB === 'share') {
+    $('#copy').onclick = () => { navigator.clipboard.writeText($('#plink').value); $('#copy').textContent = 'Copied!'; mark('share'); };
+  }
+}
+async function loadCalls() {
+  const box = $('#calls-box');
+  if (!ME.voiceEnabled || !ME.workspace.agentId) { box.innerHTML = '<p class="muted">Conversations appear here once voice is switched on and someone talks to your agent.</p>'; return; }
+  try {
+    const { conversations } = await api('/api/conversations');
+    if (!conversations.length) { box.innerHTML = `<p class="muted">No conversations yet. <a href="#agent">Talk to your agent</a> to make the first one.</p>`; return; }
+    box.innerHTML = `<table><thead><tr><th>When</th><th>Duration</th><th>Status</th><th>Summary</th></tr></thead><tbody>${conversations.map(c => `
+      <tr class="click" data-id="${esc(c.conversation_id)}"><td>${new Date(c.start_time_unix_secs * 1000).toLocaleString()}</td><td>${c.call_duration_secs || 0}s</td>
+      <td>${esc(c.status || '')}</td><td>${esc(c.call_summary_title || c.transcript_summary || 'View transcript →')}</td></tr>`).join('')}</tbody></table><div id="tx"></div>`;
+    document.querySelectorAll('tr.click').forEach(tr => (tr.onclick = () => openCall(tr.dataset.id)));
+  } catch (e) { box.innerHTML = `<p class="form-msg err" style="display:block">${esc(e.message)}</p>`; }
+}
+async function openCall(id) {
+  const tx = $('#tx'); tx.innerHTML = '<p class="muted">Loading transcript…</p>';
+  const c = await api('/api/conversations/' + encodeURIComponent(id));
+  const sum = c.analysis?.transcript_summary;
+  tx.innerHTML = `<div style="margin-top:20px">${sum ? `<div class="note" style="background:var(--brand-l);border-color:#99F6E4;color:var(--brand-d)"><b>Summary:</b> ${esc(sum)}</div>` : ''}
+    ${(c.transcript || []).filter(m => m.message).map(m => `<div class="msg ${m.role === 'user' ? 'u' : 'a'}">${esc(m.message)}</div>`).join('')}</div>`;
+}
+
+function show() {
+  TAB = (location.hash || '#home').slice(1); if (!TABS[TAB]) TAB = 'home';
+  document.querySelectorAll('.menu a').forEach(a => a.classList.toggle('on', a.dataset.tab === TAB));
+  $('#main').innerHTML = TABS[TAB](); bind();
+}
+let polling = false;
+async function poll() {
+  if (polling) return; polling = true;
+  while (['reading', 'creating-agent'].includes(ME.workspace.status)) {
+    await new Promise(r => setTimeout(r, 2500));
+    const before = ME.workspace.pages.length;
+    await load();
+    if (ME.workspace.pages.length !== before || !['reading', 'creating-agent'].includes(ME.workspace.status)) {
+      if (TAB === 'home' && CHAT.length === 1) CHAT = [];
+      show();
+    }
+  }
+  polling = false;
+}
+window.addEventListener('hashchange', show);
+$('#logout').onclick = async e => { e.preventDefault(); await api('/api/logout', { method: 'POST' }); location.href = '/'; };
+load().then(() => { show(); poll(); });
+</script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Log in — Leanova Voice</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body style="background:var(--bg)">
+<div id="nav"></div>
+<script src="/common.js"></script>
+<div style="min-height:calc(100vh - 73px);display:grid;place-items:center;padding:40px 20px">
+  <form id="f" class="card" style="width:100%;max-width:420px;padding:36px" novalidate>
+    <div style="text-align:center;margin-bottom:18px"><span class="logo-mark" style="margin:0 auto;width:44px;height:44px;font-size:22px">◐</span></div>
+    <h2 style="font-size:26px;text-align:center">Welcome back</h2>
+    <p class="muted" style="text-align:center">Log in to your Leanova workspace</p>
+    <div class="form-msg" id="msg"></div>
+    <div class="field"><label>Email</label><input name="email" type="email" required autocomplete="email"></div>
+    <div class="field"><label>Password</label><input name="password" type="password" required autocomplete="current-password"></div>
+    <button class="btn btn-dark" style="width:100%" id="btn">Log in</button>
+    <p class="muted" style="text-align:center;margin-top:16px">New here? <a href="/signup">Try for free</a></p>
+    <p class="powered" style="text-align:center">Powered by <b>Leanova</b></p>
+  </form>
+</div>
+<script>
+  document.getElementById('f').onsubmit = async e => {
+    e.preventDefault();
+    const msg = document.getElementById('msg'), btn = document.getElementById('btn');
+    btn.disabled = true;
+    try { await postJSON('/api/login', Object.fromEntries(new FormData(e.target))); location.href = '/app'; }
+    catch (err) { msg.className = 'form-msg err'; msg.textContent = err.message; btn.disabled = false; }
+  };
+</script>
+</body>
+</html>

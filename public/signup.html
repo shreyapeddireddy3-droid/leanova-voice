@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Try for free — Leanova Voice</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="nav"></div>
+<script src="/common.js"></script>
+<div class="split">
+  <div class="split-left">
+    <span class="eyebrow">Free trial · No card needed</span>
+    <h1 style="font-size:clamp(34px,4.4vw,54px)">Your AI receptionist, ready in a minute.</h1>
+    <p style="font-size:18px">Add your website. Leanova reads it, learns your business and creates an agent that answers questions just like your front desk.</p>
+    <ul class="checklist">
+      <li>Reads your website automatically</li>
+      <li>Trained for your industry</li>
+      <li>Talk to it by voice right away</li>
+    </ul>
+    <div style="margin-top:28px;max-width:420px" id="scene"></div>
+  </div>
+  <div class="split-right">
+    <form id="f" novalidate>
+      <h2 style="font-size:28px">Create your free workspace</h2>
+      <p class="muted">Already have an account? <a href="/login">Log in</a></p>
+      <div class="form-msg" id="msg"></div>
+      <div class="field"><label>Your name <span class="req">*</span></label><input name="name" required autocomplete="name"></div>
+      <div class="field"><label>Work email <span class="req">*</span></label><input name="email" type="email" required autocomplete="email"></div>
+      <div class="field"><label>Password <span class="req">*</span></label><input name="password" type="password" minlength="8" required autocomplete="new-password" placeholder="At least 8 characters"></div>
+      <div class="field"><label>Company name <span class="req">*</span></label><input name="company" required autocomplete="organization"></div>
+      <div class="field"><label>Company website <span class="req">*</span></label><input name="website" required placeholder="www.yourcompany.com"></div>
+      <div class="field"><label>Industry <span class="req">*</span></label><select name="industry" id="ind"></select></div>
+      <button class="btn btn-dark" style="width:100%" id="btn">Create my AI receptionist →</button>
+      <p class="powered" style="margin-top:14px;text-align:center">Powered by <b>Leanova</b></p>
+    </form>
+  </div>
+</div>
+<script>
+  const params = new URLSearchParams(location.search);
+  document.getElementById('ind').innerHTML = industryOptions(params.get('industry') || '');
+  const sc = () => { const k = document.getElementById('ind').value; document.getElementById('scene').innerHTML = domainScene(DOMAINS.find(d => d.key === k)); };
+  document.getElementById('ind').onchange = sc; sc();
+  document.getElementById('f').onsubmit = async e => {
+    e.preventDefault();
+    const msg = document.getElementById('msg'), btn = document.getElementById('btn');
+    btn.disabled = true; btn.textContent = 'Creating your workspace…';
+    try {
+      await postJSON('/api/signup', Object.fromEntries(new FormData(e.target)));
+      location.href = '/app';
+    } catch (err) {
+      msg.className = 'form-msg err'; msg.textContent = err.message;
+      btn.disabled = false; btn.textContent = 'Create my AI receptionist →';
+    }
+  };
+</script>
+</body>
+</html>

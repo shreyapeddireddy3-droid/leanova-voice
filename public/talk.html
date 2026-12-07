@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Talk to our AI receptionist</title>
+<link rel="stylesheet" href="/style.css">
+<style>
+  body{min-height:100vh;display:grid;place-items:center;background:radial-gradient(900px 500px at 80% 0,#DDF5F0,transparent 60%),radial-gradient(700px 400px at 0 100%,#FFF4DD,transparent 60%)}
+  .box{text-align:center;padding:40px 24px;max-width:560px}
+  .orb{width:160px;height:160px;border-radius:50%;margin:0 auto 26px;background:radial-gradient(circle at 35% 30%,#5EEAD4,var(--brand) 55%,#0E1726);box-shadow:0 0 0 16px var(--brand-l);animation:orb 3s ease-in-out infinite}
+  @keyframes orb{50%{transform:scale(1.05);box-shadow:0 0 0 26px var(--brand-l)}}
+</style>
+</head>
+<body>
+<div class="box">
+  <div class="orb"></div>
+  <h1 style="font-size:40px" id="t">Loading…</h1>
+  <p style="font-size:18px" id="s"></p>
+  <div id="call" style="margin-top:24px"></div>
+</div>
+<script src="/leanova-call.js"></script>
+<script>
+  const wid = location.pathname.split('/').pop();
+  fetch('/api/public/' + encodeURIComponent(wid)).then(r => r.json()).then(w => {
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    if (!w.company) { document.getElementById('t').textContent = 'Agent not found'; return; }
+    document.title = `Talk to ${w.company}`;
+    document.getElementById('t').textContent = `Talk to ${w.company}`;
+    document.getElementById('s').innerHTML = w.agentId
+      ? `Hi, I'm <b>${esc(w.agentName)}</b>, the AI receptionist. Start a call and ask me anything.`
+      : 'This agent is not live yet. Please check back soon.';
+    if (w.agentId) {
+      document.querySelector('.orb').remove();
+      LeanovaCall.mount({ agentId: w.agentId, name: w.agentName, inline: document.getElementById('call') });
+    }
+  });
+</script>
+</body>
+</html>
