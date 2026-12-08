@@ -53,9 +53,11 @@
   document.getElementById('ind').innerHTML = industryOptions(params.get('industry') || '');
   const sc = () => { const k = document.getElementById('ind').value; document.getElementById('scene').innerHTML = domainScene(DOMAINS.find(d => d.key === k)); };
   document.getElementById('ind').onchange = sc; sc();
+  liveCheck(document.getElementById('f'));
   document.getElementById('f').onsubmit = async e => {
     e.preventDefault();
     const msg = document.getElementById('msg'), btn = document.getElementById('btn');
+    msg.className = 'form-msg';
     const data = Object.fromEntries(new FormData(e.target));
     btn.disabled = true; btn.textContent = 'Sending…';
     try {
@@ -64,7 +66,8 @@
         <p>Your demo request is in. Our team will contact you at <b>${esc(data.email)}</b> within one business day.</p>
         <p class="muted">Want to try it now?</p><a class="btn btn-brand" href="/signup?industry=${esc(data.industry)}">Create your free agent →</a></div>`;
     } catch (err) {
-      msg.className = 'form-msg err'; msg.textContent = err.message;
+      if (err.field) fieldError(e.target, err.field, err.message);
+      else { msg.className = 'form-msg err'; msg.textContent = err.message; }
       btn.disabled = false; btn.textContent = 'Book my demo';
     }
   };

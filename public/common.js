@@ -92,8 +92,39 @@ document.head.appendChild(sceneCss);
 async function postJSON(url, body) {
   const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || 'Something went wrong. Please try again.');
+  if (!r.ok) { const e = new Error(j.error || 'Something went wrong. Please try again.'); e.field = j.field; throw e; }
   return j;
+}
+
+// show an error under one field (or clear it)
+function fieldError(form, name, msg) {
+  const input = form.querySelector(`[name="${name}"]`);
+  if (!input) return;
+  let el = input.parentElement.querySelector('.ferr');
+  if (!el) { el = document.createElement('small'); el.className = 'ferr'; el.style.cssText = 'display:block;color:#DC2626;margin-top:5px;font-weight:600'; input.after(el); }
+  el.textContent = msg || '';
+  input.style.borderColor = msg ? '#DC2626' : '';
+  if (msg) input.focus();
+}
+// check email + website as soon as the user leaves the field
+function liveCheck(form) {
+  ['email', 'website'].forEach(name => {
+    const input = form.querySelector(`[name="${name}"]`);
+    if (!input) return;
+    input.addEventListener('input', () => fieldError(form, name, ''));
+    input.addEventListener('blur', async () => {
+      const v = input.value.trim();
+      if (!v) return;
+      const el = input.parentElement.querySelector('.ferr');
+      if (name === 'website') { fieldError(form, name, ''); input.style.borderColor = '#F59E0B'; }
+      try {
+        const r = await postJSON('/api/check', { [name]: v });
+        if (input.value.trim() !== v) return;
+        if (r.error) { const e = r.error; fieldError(form, name, ''); const s = input.parentElement.querySelector('.ferr'); s.textContent = e; input.style.borderColor = '#DC2626'; }
+        else { input.style.borderColor = '#0F9D8A'; if (el) el.textContent = ''; }
+      } catch {}
+    });
+  });
 }
 function industryOptions(selected) {
   return DOMAINS.map(d => `<option value="${d.key}" ${d.key === selected ? 'selected' : ''}>${d.name}</option>`).join('');

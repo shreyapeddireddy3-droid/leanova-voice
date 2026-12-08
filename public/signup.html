@@ -41,15 +41,18 @@
   document.getElementById('ind').innerHTML = industryOptions(params.get('industry') || '');
   const sc = () => { const k = document.getElementById('ind').value; document.getElementById('scene').innerHTML = domainScene(DOMAINS.find(d => d.key === k)); };
   document.getElementById('ind').onchange = sc; sc();
+  liveCheck(document.getElementById('f'));
   document.getElementById('f').onsubmit = async e => {
     e.preventDefault();
     const msg = document.getElementById('msg'), btn = document.getElementById('btn');
-    btn.disabled = true; btn.textContent = 'Creating your workspace…';
+    msg.className = 'form-msg';
+    btn.disabled = true; btn.textContent = 'Checking your details…';
     try {
       await postJSON('/api/signup', Object.fromEntries(new FormData(e.target)));
       location.href = '/app';
     } catch (err) {
-      msg.className = 'form-msg err'; msg.textContent = err.message;
+      if (err.field) fieldError(e.target, err.field, err.message);
+      else { msg.className = 'form-msg err'; msg.textContent = err.message; }
       btn.disabled = false; btn.textContent = 'Create my AI receptionist →';
     }
   };

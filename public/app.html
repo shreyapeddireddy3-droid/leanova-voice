@@ -145,7 +145,14 @@ const TABS = {
         <div class="field"><label>Agent name</label><input name="agentName" value="${esc(w.agentName)}"></div>
         <div class="field"><label>Industry</label><select name="industry">${industryOptions(w.industry)}</select></div>
         <div class="field"><label>Greeting (first thing the agent says)</label><textarea name="firstMessage">${esc(w.firstMessage)}</textarea></div>
-        <div class="field"><label>Extra instructions</label><textarea name="extraInstructions" placeholder="e.g. We are closed on Sundays. Always offer the 10% first-visit discount.">${esc(w.extraInstructions)}</textarea></div>
+        <div class="field"><label>Extra instructions</label><textarea name="extraInstructions" placeholder="e.g. Always offer the 10% first-visit discount.">${esc(w.extraInstructions)}</textarea></div>
+        <h3 style="margin-top:22px">Business details</h3>
+        <p class="muted" style="font-size:14px;margin-top:-4px">Your agent uses these to answer the most common questions. We filled in what we found on your website. Check and correct them.</p>
+        <div class="field"><label>Opening hours</label><input name="hours" value="${esc(w.details?.hours || w.facts?.hours || '')}" placeholder="${esc(w.defaultHours)}">
+          ${!w.details?.hours && !w.facts?.hours ? '<small class="muted">Not found on your website, so the agent says the standard hours shown above. Type your real hours to change them.</small>' : ''}</div>
+        <div class="row2"><div class="field"><label>Phone</label><input name="phone" value="${esc(w.details?.phone || w.facts?.phones?.[0] || '')}" placeholder="+91 98765 43210"></div>
+          <div class="field"><label>Email</label><input name="email" value="${esc(w.details?.email || w.facts?.emails?.[0] || '')}" placeholder="hello@company.com"></div></div>
+        <div class="field"><label>Address</label><textarea name="address" style="min-height:70px" placeholder="Office address">${esc(w.details?.address || w.facts?.address || '')}</textarea></div>
         <button class="btn btn-dark" id="asave">Save changes</button></form></div>`;
   },
   knowledge() {
@@ -182,9 +189,17 @@ function bind() {
     draw();
     const ask = async q => {
       if (!q.trim()) return;
-      CHAT.push({ r: 'u', t: q }); CHAT.push({ r: 'a', t: '…' }); draw();
-      try { const a = await api('/api/ask', { method: 'POST', body: JSON.stringify({ question: q }) }); CHAT[CHAT.length - 1] = { r: 'a', t: a.answer, src: a.sources }; mark('asked'); }
-      catch (e) { CHAT[CHAT.length - 1] = { r: 'a', t: e.message }; }
+      CHAT.push({ r: 'u', t: q }); CHAT.push({ r: 'a', t: 'Typing…' }); draw();
+      const i = CHAT.length - 1;
+      let done = false;
+      if (ME.voiceEnabled && ME.workspace.agentId && ME.workspace.status === 'ready') {
+        try { CHAT[i] = { r: 'a', t: await aiAsk(q) }; done = true; mark('asked'); }
+        catch (e) { console.warn('AI chat unavailable, using quick answers:', e); }
+      }
+      if (!done) {
+        try { const a = await api('/api/ask', { method: 'POST', body: JSON.stringify({ question: q }) }); CHAT[i] = { r: 'a', t: a.answer, src: a.sources }; mark('asked'); }
+        catch (e) { CHAT[i] = { r: 'a', t: e.message }; }
+      }
       draw();
     };
     $('#ask').onsubmit = e => { e.preventDefault(); ask($('#q').value); $('#q').value = ''; };
@@ -199,7 +214,8 @@ function bind() {
       e.preventDefault(); const b = $('#asave'), m = $('#amsg'); b.disabled = true; b.textContent = 'Saving…';
       try {
         const r = await api('/api/workspace/agent', { method: 'PATCH', body: JSON.stringify(Object.fromEntries(new FormData(e.target))) });
-        ME.workspace = r.workspace; mark('custom'); m.className = 'form-msg ok'; m.textContent = 'Saved. Your agent now uses these settings.';
+        ME.workspace = r.workspace; mark('custom');
+        if (TC) { TC.endSession().catch(() => {}); TC = null; } // next chat uses the new settings m.className = 'form-msg ok'; m.textContent = 'Saved. Your agent now uses these settings.';
       } catch (err) { m.className = 'form-msg err'; m.textContent = err.message; }
       b.disabled = false; b.textContent = 'Save changes';
     };
@@ -212,6 +228,40 @@ function bind() {
     $('#copy').onclick = () => { navigator.clipboard.writeText($('#plink').value); $('#copy').textContent = 'Copied!'; mark('share'); };
   }
 }
+// ---------- AI text chat with the same ElevenLabs agent (no microphone needed) ----------
+let TC = null, TC_AGENT = null, waiters = [], greeted = false;
+async function aiConv() {
+  const agentId = ME.workspace.agentId;
+  if (TC && TC_AGENT === agentId) return TC;
+  if (TC) { try { await TC.endSession(); } catch {} TC = null; }
+  const { Conversation } = await import('https://cdn.jsdelivr.net/npm/@elevenlabs/client/+esm');
+  let gotGreeting; const greeting = new Promise(r => (gotGreeting = r));
+  greeted = false;
+  TC = await Conversation.startSession({
+    agentId, textOnly: true,
+    onMessage: m => {
+      if (!m || m.source === 'user' || !m.message) return;
+      if (!greeted) { greeted = true; gotGreeting(); return; } // skip the phone greeting
+      const w = waiters.shift(); if (w) w(m.message);
+    },
+    onDisconnect: () => { TC = null; waiters.splice(0).forEach(w => w(null)); },
+    onError: e => console.warn('chat error', e),
+  });
+  TC_AGENT = agentId;
+  await Promise.race([greeting, new Promise(r => setTimeout(r, 4000))]);
+  greeted = true;
+  return TC;
+}
+async function aiAsk(q) {
+  const c = await aiConv();
+  return new Promise((resolve, reject) => {
+    const fn = m => { clearTimeout(t); m ? resolve(m) : reject(new Error('chat closed')); };
+    const t = setTimeout(() => { const k = waiters.indexOf(fn); if (k >= 0) waiters.splice(k, 1); reject(new Error('timeout')); }, 25000);
+    waiters.push(fn);
+    c.sendUserMessage(q);
+  });
+}
+
 async function loadCalls() {
   const box = $('#calls-box');
   if (!ME.voiceEnabled || !ME.workspace.agentId) { box.innerHTML = '<p class="muted">Conversations appear here once voice is switched on and someone talks to your agent.</p>'; return; }
