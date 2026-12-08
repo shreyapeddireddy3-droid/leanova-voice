@@ -2,38 +2,41 @@
 // Run: npm start   (put ELEVENLABS_API_KEY in .env to turn on voice agents)
 import express from 'express';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import path from 'node:path';
 import dns from 'node:dns/promises';
-import net from 'node:net';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { openStore, EmailTakenError } from './lib/store.js';
+import { fetchPage as safeFetchPage, checkUrl, resolvePublic, BlockedAddressError } from './lib/safe-fetch.js';
+import { providerConfigs, createProvider, signer } from './lib/oidc.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PORT = process.env.PORT || 3000;
-const XI_KEY = process.env.ELEVENLABS_API_KEY || '';
-const XI_VOICE = process.env.ELEVENLABS_VOICE_ID || '';
-const XI = 'https://api.elevenlabs.io';
-const DB_FILE = path.join(__dirname, 'data', 'db.json');
+const env = process.env;
+const PORT = env.PORT || 3000;
+const XI_KEY = env.ELEVENLABS_API_KEY || '';
+const XI_VOICE = env.ELEVENLABS_VOICE_ID || '';
+const XI = env.ELEVENLABS_API_BASE || 'https://api.elevenlabs.io';
+const DB_FILE = env.DB_FILE || path.join(__dirname, 'data', 'db.json');
+const PROD = env.NODE_ENV === 'production';
+const num = (v, d) => (Number.isFinite(+v) && v !== '' && v != null ? +v : d);
+// Usage limits. Every call is admitted by this server first; the provider also stops each call at CALL_MAX_SECONDS.
+const LIMITS = {
+  trialSeconds: num(env.TRIAL_SECONDS, 15 * 60),        // free-trial voice allowance per workspace
+  callMaxSeconds: num(env.CALL_MAX_SECONDS, 5 * 60),    // longest single call
+  minSeconds: 20,                                       // no new call with less than this left
+  perWorkspace: num(env.CALLS_PER_WORKSPACE, 2),        // simultaneous calls per workspace
+  global: num(env.MAX_CONCURRENT_CALLS, 10),            // simultaneous calls across the whole service
+  textPerDay: num(env.TEXT_SESSIONS_PER_DAY, 40),       // dashboard text-chat sessions per workspace per day
+  textSeconds: 30 * 60,
+};
+const SESSION_DAYS = 30;
+const TEST = env.NODE_ENV === 'test'; // test-only switches below are ignored outside NODE_ENV=test
+const SESSION_SECRET = env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 
-// ---------- tiny database: Postgres when DATABASE_URL is set (hosting), else a JSON file (local) ----------
-let db = { users: [], sessions: {}, workspaces: [], leads: [] };
-let pool = null;
-if (process.env.DATABASE_URL) {
-  const { default: pg } = await import('pg');
-  pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.PGSSL === 'true' ? { rejectUnauthorized: false } : false });
-  await pool.query('CREATE TABLE IF NOT EXISTS app_state (id TEXT PRIMARY KEY, data JSONB NOT NULL)');
-  const r = await pool.query("SELECT data FROM app_state WHERE id = 'main'");
-  if (r.rows[0]) db = { ...db, ...r.rows[0].data };
-} else if (fs.existsSync(DB_FILE)) db = { ...db, ...JSON.parse(fs.readFileSync(DB_FILE, 'utf8')) };
-let saveTimer;
-function save() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => {
-    if (pool) pool.query("INSERT INTO app_state (id, data) VALUES ('main', $1) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data", [JSON.stringify(db)]).catch(e => console.error('DB save failed:', e.message));
-    else fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
-  }, 50);
-}
+// ---------- database: one record per row (Postgres) or an atomic local JSON file ----------
+const store = await openStore({ databaseUrl: env.DATABASE_URL, pgSsl: env.PGSSL === 'true', file: DB_FILE });
 const id = () => crypto.randomBytes(9).toString('base64url');
+const withTimeout = (p, ms, msg = 'timeout') => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(msg)), ms))]);
 
 // ---------- industries (Leanova's 6 domains) ----------
 export const INDUSTRIES = {
@@ -70,31 +73,62 @@ export const INDUSTRIES = {
 };
 
 // ---------- auth helpers ----------
-function hashPassword(pw, salt = crypto.randomBytes(16).toString('hex')) {
-  return { salt, hash: crypto.scryptSync(pw, salt, 64).toString('hex') };
+const scrypt = promisify(crypto.scrypt); // async, so hashing does not block other requests
+async function hashPassword(pw, salt = crypto.randomBytes(16).toString('hex')) {
+  return { salt, hash: (await scrypt(pw, salt, 64)).toString('hex') };
 }
-function checkPassword(pw, user) {
-  const { hash } = hashPassword(pw, user.salt);
-  return crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(user.hash, 'hex'));
+const DUMMY = { salt: '0'.repeat(32), hash: '0'.repeat(128) };
+async function checkPassword(pw, user) {
+  const u = user?.hash ? user : DUMMY; // same work for unknown emails, so timing does not reveal accounts
+  const { hash } = await hashPassword(pw, u.salt);
+  return !!user?.hash && crypto.timingSafeEqual(Buffer.from(hash, 'hex'), Buffer.from(u.hash, 'hex'));
 }
 function getCookie(req, name) {
   const m = (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith(name + '='));
-  return m ? decodeURIComponent(m.slice(name.length + 1)) : null;
+  if (!m) return null;
+  try { return decodeURIComponent(m.slice(name.length + 1)); } catch { return null; } // malformed cookie = not signed in
 }
-function startSession(res, userId) {
+const secureFlag = req => (PROD || req.secure ? '; Secure' : '');
+function setCookie(req, res, name, value, maxAgeSec, { sameSite = 'Lax', secure = false } = {}) {
+  const prev = res.getHeader('Set-Cookie'); const list = prev ? [].concat(prev) : [];
+  list.push(`${name}=${encodeURIComponent(value)}; HttpOnly; Path=/; SameSite=${sameSite}; Max-Age=${maxAgeSec}${secure ? '; Secure' : secureFlag(req)}`);
+  res.setHeader('Set-Cookie', list);
+}
+async function startSession(req, res, userId) {
   const token = crypto.randomBytes(32).toString('hex');
-  db.sessions[token] = { userId, created: Date.now() };
-  save();
-  res.setHeader('Set-Cookie', `lv_session=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${60 * 60 * 24 * 30}`);
+  await store.createSession(token, userId, Date.now() + SESSION_DAYS * 864e5);
+  setCookie(req, res, 'lv_session', token, SESSION_DAYS * 86400);
 }
-function auth(req, res, next) {
-  const s = db.sessions[getCookie(req, 'lv_session')];
-  const user = s && db.users.find(u => u.id === s.userId);
+async function currentUser(req) {
+  const token = getCookie(req, 'lv_session');
+  if (!token) return null;
+  const s = await store.getSession(token);
+  return s ? store.getUser(s.userId) : null;
+}
+const wrap = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
+const auth = wrap(async (req, res, next) => {
+  const user = await currentUser(req);
   if (!user) return res.status(401).json({ error: 'Please log in.' });
-  req.user = user;
-  req.workspace = db.workspaces.find(w => w.id === user.workspaceId);
+  const ws = await store.getWorkspace(user.workspaceId);
+  if (!ws || ws.ownerId !== user.id) return res.status(403).json({ error: 'No access to this workspace.' });
+  req.user = user; req.workspace = ws;
   next();
+});
+
+// ---------- simple per-instance rate limits ----------
+const hits = new Map();
+function limited(key, max, windowMs) {
+  const now = Date.now();
+  const h = (hits.get(key) || []).filter(t => t > now - windowMs);
+  if (h.length >= max) { hits.set(key, h); return true; }
+  h.push(now); hits.set(key, h);
+  return false;
 }
+setInterval(() => { const cut = Date.now() - 3600e3; for (const [k, v] of hits) if (!v.some(t => t > cut)) hits.delete(k); }, 600e3).unref();
+const ip = req => req.ip || req.socket.remoteAddress || '';
+const NO_LIMITS = TEST && env.LV_TEST_NO_RATE_LIMIT === '1';
+const rate = (name, max, windowMs) => (req, res, next) =>
+  NO_LIMITS ? next() : limited(`${name}:${ip(req)}`, max, windowMs) ? res.status(429).json({ error: 'Too many attempts. Please wait a few minutes and try again.' }) : next();
 const publicUser = u => ({ id: u.id, name: u.name, email: u.email });
 const emailOk = e => /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(e || '');
 const TYPO_DOMAINS = { 'gmial.com': 'gmail.com', 'gmai.com': 'gmail.com', 'gmail.co': 'gmail.com', 'gamil.com': 'gmail.com', 'gnail.com': 'gmail.com', 'yaho.com': 'yahoo.com', 'yahoo.co': 'yahoo.com', 'hotmal.com': 'hotmail.com', 'outlok.com': 'outlook.com' };
@@ -105,8 +139,9 @@ async function checkEmail(email) {
   const domain = email.split('@')[1].toLowerCase();
   if (TYPO_DOMAINS[domain]) return `Did you mean ${email.split('@')[0]}@${TYPO_DOMAINS[domain]}?`;
   if (DISPOSABLE.has(domain)) return 'Please use your real work or personal email, not a temporary one.';
-  try { const mx = await dns.resolveMx(domain); if (mx.length) return null; } catch {}
-  try { await dns.resolve4(domain); return null; } catch {}
+  if (TEST && domain.endsWith('.test')) return null;
+  try { const mx = await withTimeout(dns.resolveMx(domain), 4000); if (mx.length) return null; } catch {}
+  try { await withTimeout(dns.resolve4(domain), 4000); return null; } catch {}
   return `The email domain "${domain}" doesn't exist. Please check your email address.`;
 }
 const NAME_RE = /^[\p{L}][\p{L} .'-]{1,59}$/u;
@@ -123,34 +158,28 @@ function phoneError(p) {
   if (!PHONE_RE.test(v) || digits.length < 10 || digits.length > 13) return 'Please enter a valid phone number (10 digits, with country code if outside India).';
   return null;
 }
-// checks the website address is real and actually opens
+// checks the website address is real, public and actually opens
 async function checkWebsite(raw) {
   const v = String(raw || '').trim();
   if (!/^(https?:\/\/)?([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?(\/.*)?$/i.test(v)) return { error: 'Please enter a valid website, like www.yourcompany.com.' };
   let u;
   try { u = await safeUrl(v); } catch (e) { return { error: e.message === 'Could not find that website.' ? `We couldn't find "${v}". Please check the spelling.` : e.message }; }
-  let html = await fetchPage(u.href);
-  if (!html && u.protocol === 'https:') { u = new URL(u.href.replace(/^https:/, 'http:')); html = await fetchPage(u.href); }
-  if (!html) return { error: `We couldn't open ${u.hostname}. Please check the website is live and try again.` };
-  return { url: u.href };
+  try {
+    let page = await fetchPage(u.href);
+    if (!page && u.protocol === 'https:') { u = new URL(u.href.replace(/^https:/, 'http:')); page = await fetchPage(u.href); }
+    if (!page) return { error: `We couldn't open ${u.hostname}. Please check the website is live and try again.` };
+    return { url: page.url };
+  } catch (e) { return { error: e instanceof BlockedAddressError ? e.message : `We couldn't open ${u.hostname}.` }; }
 }
 
 // ---------- website reader ----------
-function isPrivateIp(ip) {
-  if (net.isIPv4(ip)) {
-    const [a, b] = ip.split('.').map(Number);
-    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
-  }
-  return ip === '::1' || ip.startsWith('fc') || ip.startsWith('fd') || ip.startsWith('fe80');
-}
+// every address and every redirect is checked; see lib/safe-fetch.js
 async function safeUrl(raw) {
-  let u;
-  try { u = new URL(/^https?:\/\//i.test(raw) ? raw : 'https://' + raw); } catch { throw new Error('That website address does not look right.'); }
-  if (!['http:', 'https:'].includes(u.protocol)) throw new Error('Website must start with http or https.');
-  const { address } = await dns.lookup(u.hostname).catch(() => { throw new Error('Could not find that website.'); });
-  if (isPrivateIp(address)) throw new Error('That website address is not allowed.');
+  const u = checkUrl(/^https?:\/\//i.test(raw) ? raw : 'https://' + raw);
+  await resolvePublic(u.hostname);
   return u;
 }
+const fetchPage = url => safeFetchPage(url, { timeoutMs: 8000 });
 const decode = s => s
   .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
   .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n))
@@ -169,37 +198,41 @@ function htmlToText(html) {
   // drop lines repeated on many pages (menus, footers) later; dedupe here
   return { title, desc, lines: [...new Set(text)] };
 }
-async function fetchPage(url) {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), 9000);
-  try {
-    const r = await fetch(url, { signal: ctrl.signal, redirect: 'follow', headers: { 'User-Agent': 'LeanovaVoiceBot/1.0 (+website reader)' } });
-    if (!r.ok || !(r.headers.get('content-type') || '').includes('text/html')) return null;
-    return (await r.text()).slice(0, 1_500_000);
-  } catch { return null; } finally { clearTimeout(t); }
-}
-async function readWebsite(startUrl, maxPages = 12) {
+// bounded crawl: at most maxPages pages, maxAttempts fetches, 4 at a time, finished within deadlineMs
+async function readWebsite(startUrl, { maxPages = 12, maxAttempts = 30, concurrency = 4, deadlineMs = 45000 } = {}) {
   const start = await safeUrl(startUrl);
   const host = start.hostname.replace(/^www\./, '');
   const queue = [start.href], seen = new Set(), pages = [];
   const facts = { emails: new Map(), phones: new Map(), address: new Map(), hours: new Map(), contactPage: null };
   const priority = /(about|service|product|solution|pricing|price|contact|team|faq|location|hours|department|doctor|industr|capabilit)/i;
-  while (queue.length && pages.length < maxPages) {
-    const url = queue.shift();
-    const key = url.replace(/[#?].*$/, '').replace(/\/$/, '');
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const html = await fetchPage(url);
-    if (!html) continue;
-    const { title, desc, lines } = htmlToText(html);
-    pages.push({ url, title, desc, lines });
-    collectFacts(facts, html, lines, url);
-    const links = [...html.matchAll(/href=["']([^"'#]+)["']/gi)].map(m => { try { return new URL(m[1], url); } catch { return null; } })
-      .filter(u => u && /^https?:$/.test(u.protocol) && u.hostname.replace(/^www\./, '') === host && !/\.(pdf|jpg|jpeg|png|gif|svg|zip|mp4|webp|css|js|xml)$/i.test(u.pathname))
-      .map(u => u.href.replace(/#.*$/, ''));
-    links.sort((a, b) => priority.test(b) - priority.test(a));
-    for (const l of links) if (!seen.has(l.replace(/[#?].*$/, '').replace(/\/$/, ''))) queue.push(l);
+  const stopAt = Date.now() + deadlineMs;
+  let attempts = 0;
+  const keyOf = u => u.replace(/[#?].*$/, '').replace(/\/$/, '');
+  async function worker() {
+    while (pages.length < maxPages && attempts < maxAttempts && Date.now() < stopAt) {
+      const url = queue.shift();
+      if (!url) { if (active === 0) return; await new Promise(r => setTimeout(r, 50)); continue; }
+      if (seen.has(keyOf(url))) continue;
+      seen.add(keyOf(url)); attempts++; active++;
+      let page = null;
+      try { page = await safeFetchPage(url, { timeoutMs: Math.min(8000, Math.max(1000, stopAt - Date.now())) }); } catch { page = null; } // blocked hops are skipped
+      finally { active--; }
+      if (!page || pages.length >= maxPages) continue;
+      const { html } = page;
+      const { title, desc, lines } = htmlToText(html);
+      pages.push({ url, title, desc, lines });
+      collectFacts(facts, html, lines, url);
+      const links = [...html.matchAll(/href=["']([^"'#]+)["']/gi)].map(m => { try { return new URL(m[1], url); } catch { return null; } })
+        .filter(u => u && /^https?:$/.test(u.protocol) && u.hostname.replace(/^www\./, '') === host && !/\.(pdf|jpg|jpeg|png|gif|svg|zip|mp4|webp|css|js|xml)$/i.test(u.pathname))
+        .map(u => u.href.replace(/#.*$/, ''));
+      links.sort((a, b) => priority.test(b) - priority.test(a));
+      for (const l of links.slice(0, 60)) if (!seen.has(keyOf(l)) && queue.length < 200) queue.push(l);
+    }
   }
+  let active = 0;
+  await Promise.all(Array.from({ length: concurrency }, worker));
+  // keep the start page first so the summary uses the home page
+  pages.sort((a, b) => (a.url === start.href ? -1 : b.url === start.href ? 1 : 0));
   if (!pages.length) throw new Error('Could not read that website. Check the address and try again.');
   // remove boilerplate lines that appear on most pages (menus, footers)
   const count = {};
@@ -321,6 +354,7 @@ function answerFromSite(ws, question) {
 async function xi(pathname, opts = {}) {
   const r = await fetch(XI + pathname, {
     ...opts,
+    signal: AbortSignal.timeout(opts.timeoutMs || 20000),
     headers: { 'xi-api-key': XI_KEY, 'Content-Type': 'application/json', ...(opts.headers || {}) },
   });
   const body = await r.text();
@@ -361,55 +395,106 @@ ${ws.extraInstructions ? '\n# Extra instructions from the business\n' + ws.extra
 # Website information (from ${ws.website})
 ${site}`;
 }
+// Creates or updates the workspace's provider agent and returns its id.
+// The agent only accepts calls with a signed URL from this server (enable_auth), so the server
+// decides who may call and for how long. Each call is also capped by the provider at CALL_MAX_SECONDS.
 async function syncAgent(ws) {
-  if (!XI_KEY) return;
+  if (!XI_KEY) throw new Error('Voice is not switched on.');
   const conversation_config = {
     agent: { first_message: ws.firstMessage, language: 'en', prompt: { prompt: buildPrompt(ws) } },
+    conversation: { max_duration_seconds: LIMITS.callMaxSeconds },
     ...(XI_VOICE ? { tts: { voice_id: XI_VOICE } } : {}),
   };
-  const name = `${ws.company} · AI Receptionist (Leanova)`;
-  // allow the dashboard's text chat to use the same agent without voice
-  const platform_settings = { overrides: { conversation_config_override: { conversation: { text_only: true } } } };
-  if (ws.agentId) {
-    await xi(`/v1/convai/agents/${ws.agentId}`, { method: 'PATCH', body: JSON.stringify({ name, conversation_config, platform_settings }) });
+  const name = `${ws.company} · AI Receptionist (Leanova) [${ws.id}]`; // the id tag lets a retry find an agent made by a timed-out attempt
+  const platform_settings = {
+    auth: { enable_auth: true },
+    // allow the dashboard's text chat to use the same agent without voice
+    overrides: { conversation_config_override: { conversation: { text_only: true } } },
+  };
+  let agentId = ws.agentId;
+  if (!agentId) {
+    try {
+      const found = await xi(`/v1/convai/agents?search=${encodeURIComponent(`[${ws.id}]`)}&page_size=5`);
+      agentId = (found.agents || []).find(a => String(a.name || '').endsWith(`[${ws.id}]`))?.agent_id || null;
+    } catch { /* search is best effort */ }
+  }
+  if (agentId) {
+    await xi(`/v1/convai/agents/${encodeURIComponent(agentId)}`, { method: 'PATCH', body: JSON.stringify({ name, conversation_config, platform_settings }) });
   } else {
     const out = await xi('/v1/convai/agents/create', { method: 'POST', body: JSON.stringify({ name, conversation_config, platform_settings }) });
-    ws.agentId = out.agent_id;
+    agentId = out.agent_id;
   }
+  // confirm the agent really exists before anyone is told it is ready
+  const check = await xi(`/v1/convai/agents/${encodeURIComponent(agentId)}`);
+  if (!check || (check.agent_id && check.agent_id !== agentId)) throw new Error('The voice agent could not be confirmed.');
+  return agentId;
 }
 
-async function buildWorkspace(ws) {
-  ws.status = 'reading'; ws.error = null; save();
+// Workspace states:
+//   reading         reading the website
+//   creating-agent  website read, creating the voice agent
+//   ready           voice agent created and confirmed (the only state shown as "Agent ready")
+//   knowledge-ready website read; voice is not switched on for this service
+//   voice-failed    website read, but the voice agent could not be created (retry available)
+//   error           the website could not be read
+const building = new Set();
+async function buildWorkspace(wsId, { readSite = true } = {}) {
+  if (building.has(wsId)) return;
+  building.add(wsId);
   try {
-    const out = await readWebsite(ws.website);
-    ws.pages = out.pages; ws.facts = out.facts;
-    ws.status = XI_KEY ? 'creating-agent' : 'ready'; save();
-    if (XI_KEY) { await syncAgent(ws); ws.status = 'ready'; }
-    ws.readyAt = Date.now();
+    let ws = await store.updateWorkspace(wsId, w => { w.status = readSite ? 'reading' : 'creating-agent'; w.error = null; });
+    if (!ws) return;
+    if (readSite) {
+      let out;
+      try { out = await readWebsite(ws.website); }
+      catch (e) {
+        await store.updateWorkspace(wsId, w => { w.status = w.pages?.length ? (w.agentId && XI_KEY ? 'ready' : 'voice-failed') : 'error'; w.error = e.message; if (w.status === 'ready') w.error = 'Could not read the website again: ' + e.message; });
+        return;
+      }
+      ws = await store.updateWorkspace(wsId, w => { w.pages = out.pages; w.facts = out.facts; w.status = XI_KEY ? 'creating-agent' : 'knowledge-ready'; });
+    }
+    if (!XI_KEY) { await store.updateWorkspace(wsId, w => { w.status = 'knowledge-ready'; w.readyAt = Date.now(); }); return; }
+    try {
+      const agentId = await syncAgent(ws);
+      await store.updateWorkspace(wsId, w => { w.agentId = agentId; w.status = 'ready'; w.error = null; w.readyAt = Date.now(); });
+    } catch (e) {
+      console.error('Voice agent setup failed for', wsId, e.message);
+      await store.updateWorkspace(wsId, w => { w.status = 'voice-failed'; w.error = 'Your voice agent could not be created. Please try again.'; w.providerError = e.message.slice(0, 300); });
+    }
   } catch (e) {
-    ws.status = ws.pages?.length ? 'ready' : 'error';
-    ws.error = e.message;
-  }
-  save();
+    console.error('Workspace build failed for', wsId, e);
+  } finally { building.delete(wsId); }
 }
+const voiceReady = ws => !!(XI_KEY && ws.status === 'ready' && ws.agentId);
 
 // ---------- app ----------
 const app = express();
+if (PROD || env.TRUST_PROXY) app.set('trust proxy', 1); // Render and most hosts sit behind one proxy
 app.use(express.json({ limit: '200kb' }));
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 
-app.get('/api/config', (req, res) => res.json({ voiceEnabled: !!XI_KEY, industries: Object.fromEntries(Object.entries(INDUSTRIES).map(([k, v]) => [k, v.label])) }));
+// sign in with Google / Microsoft / Apple: each one is on only when its settings are present
+const PROVIDERS = new Map(providerConfigs(env).map(c => [c.key, createProvider(c)]));
+const signed = signer(SESSION_SECRET);
+const providerList = () => [...PROVIDERS.values()].map(p => ({ key: p.key, label: p.label }));
 
-// Book a demo
+app.get('/api/config', (req, res) => res.json({
+  voiceEnabled: !!XI_KEY,
+  industries: Object.fromEntries(Object.entries(INDUSTRIES).map(([k, v]) => [k, v.label])),
+  signIn: providerList(),
+  trialMinutes: Math.round(LIMITS.trialSeconds / 60),
+}));
+
 // live field checks for the forms (email / website)
-app.post('/api/check', async (req, res) => {
+app.post('/api/check', rate('check', 30, 60e3), wrap(async (req, res) => {
   const b = req.body || {};
   if (b.email !== undefined) return res.json({ error: await checkEmail(String(b.email).trim().toLowerCase()) });
   if (b.website !== undefined) { const w = await checkWebsite(b.website); return res.json({ error: w.error || null }); }
   res.json({ error: null });
-});
+}));
 
-app.post('/api/demo', async (req, res) => {
+// Book a demo
+app.post('/api/demo', rate('demo', 5, 3600e3), wrap(async (req, res) => {
   const b = req.body || {};
   const need = ['firstName', 'lastName', 'email', 'company'];
   for (const k of need) if (!String(b[k] || '').trim()) return res.status(400).json({ error: 'This field is required.', field: k });
@@ -420,128 +505,321 @@ app.post('/api/demo', async (req, res) => {
   if (b.website && String(b.website).trim()) { const w = await checkWebsite(b.website); if (w.error) return res.status(400).json({ error: w.error, field: 'website' }); }
   const pick = ['firstName', 'lastName', 'email', 'phone', 'company', 'website', 'industry', 'teamSize', 'callVolume', 'message'];
   const lead = { id: id(), created: new Date().toISOString(), ...Object.fromEntries(pick.map(k => [k, String(b[k] || '').slice(0, 2000)])) };
-  db.leads.push(lead); save();
-  console.log('New demo request:', lead.firstName, lead.lastName, lead.company);
+  await store.addLead(lead);
+  console.log('New demo request:', lead.id);
   res.json({ ok: true });
-});
+}));
 
-// Sign up (Try for free) — creates account + workspace, then reads the website in the background
-app.post('/api/signup', async (req, res) => {
+// Sign up (Try for free): creates account + workspace, then reads the website in the background.
+// With provider sign-in, the verified identity replaces the password.
+app.post('/api/signup', rate('signup', 5, 3600e3), wrap(async (req, res) => {
   const b = req.body || {};
-  const name = String(b.name || '').trim(), email = String(b.email || '').trim().toLowerCase();
+  const pending = signed.unsign(getCookie(req, 'lv_pending'));
+  const name = String(b.name || '').trim(), email = pending?.email || String(b.email || '').trim().toLowerCase();
   const company = String(b.company || '').trim(), website = String(b.website || '').trim();
   if (!name || !company || !website) return res.status(400).json({ error: 'Please fill in all fields.' });
   if (!NAME_RE.test(name)) return res.status(400).json({ error: 'Please enter your full name (letters only).', field: 'name' });
   const emailErr = await checkEmail(email);
   if (emailErr) return res.status(400).json({ error: emailErr, field: 'email' });
-  const pwErr = passwordError(String(b.password || ''));
-  if (pwErr) return res.status(400).json({ error: pwErr, field: 'password' });
+  if (!pending) { const pwErr = passwordError(String(b.password || '')); if (pwErr) return res.status(400).json({ error: pwErr, field: 'password' }); }
   if (company.length < 2 || company.length > 80 || !/[a-z0-9]/i.test(company)) return res.status(400).json({ error: 'Please enter your company name.', field: 'company' });
-  if (db.users.some(u => u.email === email)) return res.status(400).json({ error: 'An account with this email already exists. Please log in.', field: 'email' });
+  if (await store.findUserByEmail(email)) return res.status(400).json({ error: 'An account with this email already exists. Please log in.', field: 'email' });
   const site = await checkWebsite(website);
   if (site.error) return res.status(400).json({ error: site.error, field: 'website' });
   const industry = INDUSTRIES[b.industry] ? b.industry : 'hospital-clinic';
   const ws = {
     id: id(), company, website: site.url, industry, created: Date.now(), status: 'reading', pages: [], details: {},
     agentName: 'Ava', firstMessage: `Hi, thanks for calling ${company}! This is Ava, your AI assistant. How can I help you today?`,
-    extraInstructions: '', agentId: null, checklist: {},
+    extraInstructions: '', agentId: null, checklist: {}, plan: 'trial', paused: false,
   };
-  const user = { id: id(), name, email, ...hashPassword(b.password), workspaceId: ws.id, created: Date.now() };
+  const user = { id: id(), name, email, ...(pending ? {} : await hashPassword(String(b.password))), workspaceId: ws.id, created: Date.now() };
   ws.ownerId = user.id;
-  db.users.push(user); db.workspaces.push(ws); save();
-  startSession(res, user.id);
+  try { await store.createAccount(user, ws); } // the database refuses a second account with the same email
+  catch (e) { if (e instanceof EmailTakenError) return res.status(400).json({ error: e.message, field: 'email' }); throw e; }
+  if (pending) { await store.linkIdentity(user.id, pending.iss, pending.sub, pending.provider); setCookie(req, res, 'lv_pending', '', 0); }
+  await startSession(req, res, user.id);
   res.json({ ok: true });
-  buildWorkspace(ws);
-});
+  buildWorkspace(ws.id);
+}));
 
-app.post('/api/login', (req, res) => {
+app.post('/api/login', wrap(async (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase();
-  const user = db.users.find(u => u.email === email);
-  if (!user || !checkPassword(String(req.body?.password || ''), user)) return res.status(400).json({ error: 'Wrong email or password.' });
-  startSession(res, user.id);
+  const key = `login:${ip(req)}:${email}`;
+  if (!NO_LIMITS && ((hits.get(key) || []).filter(t => t > Date.now() - 15 * 60e3).length >= 10 || limited(`login-ip:${ip(req)}`, 60, 15 * 60e3)))
+    return res.status(429).json({ error: 'Too many attempts. Please wait 15 minutes and try again.' });
+  const user = await store.findUserByEmail(email);
+  if (!(await checkPassword(String(req.body?.password || ''), user))) {
+    limited(key, 10, 15 * 60e3); // count the failure
+    return res.status(400).json({ error: user && !user.hash ? 'This account has no password. Use the sign-in button you signed up with.' : 'Wrong email or password.' });
+  }
+  await startSession(req, res, user.id);
   res.json({ ok: true });
+}));
+app.post('/api/logout', wrap(async (req, res) => {
+  const t = getCookie(req, 'lv_session');
+  if (t) await store.deleteSession(t);
+  setCookie(req, res, 'lv_session', '', 0);
+  res.json({ ok: true });
+}));
+
+// ---------- sign in with Google / Microsoft / Apple ----------
+const baseUrl = req => (env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+const callbackUrl = (req, p) => p.configuredRedirect || `${baseUrl(req)}/auth/${p.key}/callback`;
+const fail = (res, msg, to = '/login') => res.redirect(to + '?error=' + encodeURIComponent(msg));
+
+// /auth/google/start, /auth/microsoft/start, /auth/apple/start   (?link=1 connects it to the account that is logged in)
+app.get('/auth/:provider/start', rate('signin', 20, 15 * 60e3), wrap(async (req, res) => {
+  const p = PROVIDERS.get(req.params.provider);
+  if (!p) return res.redirect('/login');
+  const me = req.query.link ? await currentUser(req) : null;
+  if (req.query.link && !me) return fail(res, 'Please log in first.');
+  const redirectUri = callbackUrl(req, p);
+  const b = await p.begin(redirectUri);
+  const value = signed.sign({ provider: p.key, state: b.state, nonce: b.nonce, verifier: b.verifier, redirectUri, link: me?.id || null, exp: Date.now() + 10 * 60e3 });
+  // Apple answers with a POST from its own site, which only carries SameSite=None cookies
+  setCookie(req, res, 'lv_signin', value, 600, p.formPost ? { sameSite: 'None', secure: true } : {});
+  res.redirect(b.url);
+}));
+
+const finishSignIn = wrap(async (req, res) => {
+  const p = PROVIDERS.get(req.params.provider);
+  if (!p) return res.redirect('/login');
+  const t = signed.unsign(getCookie(req, 'lv_signin'));
+  setCookie(req, res, 'lv_signin', '', 0, p.formPost ? { sameSite: 'None', secure: true } : {});
+  let who;
+  try { who = await p.finish(req.method === 'POST' ? req.body || {} : req.query, t); }
+  catch (e) { console.warn(`${p.label} sign-in failed:`, e.message); return fail(res, e.message); }
+  if (t.link) { // connecting a sign-in button to an existing account
+    try { await store.linkIdentity(t.link, who.iss, who.sub, p.key); } catch (e) { return fail(res, e.message, '/app'); }
+    return res.redirect('/app?connected=' + p.key);
+  }
+  const user = await store.findUserByIdentity(who.iss, who.sub);
+  if (user) { await startSession(req, res, user.id); return res.redirect('/app'); }
+  if (!who.email) return fail(res, `${p.label} did not share an email address. Please allow email access and try again.`);
+  // never join a sign-in to an existing account by email alone; the owner connects it after logging in
+  if (await store.findUserByEmail(who.email))
+    return fail(res, `An account with ${who.email} already exists. Log in with your password, then connect ${p.label} from your dashboard.`);
+  // new person: remember the verified sign-in for 30 minutes while they add their company details
+  setCookie(req, res, 'lv_pending', signed.sign({ provider: p.key, label: p.label, iss: who.iss, sub: who.sub, email: who.email, name: who.name, exp: Date.now() + 30 * 60e3 }), 1800);
+  res.redirect('/signup?provider=' + p.key);
 });
-app.post('/api/logout', (req, res) => {
-  delete db.sessions[getCookie(req, 'lv_session')]; save();
-  res.setHeader('Set-Cookie', 'lv_session=; Path=/; Max-Age=0');
-  res.json({ ok: true });
+app.get('/auth/:provider/callback', finishSignIn);
+app.post('/auth/:provider/callback', express.urlencoded({ extended: false, limit: '20kb' }), finishSignIn);
+
+app.get('/api/signup/pending', (req, res) => {
+  const pnd = signed.unsign(getCookie(req, 'lv_pending'));
+  res.json(pnd ? { email: pnd.email, name: pnd.name, label: pnd.label } : {});
 });
 
-function wsView(ws) {
-  const { pages, ...rest } = ws;
-  return { ...rest, industryLabel: INDUSTRIES[ws.industry]?.label, effective: details(ws), defaultHours: DEFAULT_HOURS, pages: (pages || []).map(p => ({ url: p.url, title: p.title, desc: p.desc, chars: p.text.length })) };
+// ---------- workspace ----------
+async function usageView(ws) {
+  const u = await store.usage(ws.id);
+  return { usedSeconds: u.usedSeconds, allowanceSeconds: LIMITS.trialSeconds, remainingSeconds: Math.max(0, LIMITS.trialSeconds - u.usedSeconds), openCalls: u.openVoice };
 }
-app.get('/api/me', auth, (req, res) => {
+function wsView(ws) {
+  const { pages, providerError, ...rest } = ws;
+  return { ...rest, voiceReady: voiceReady(ws), industryLabel: INDUSTRIES[ws.industry]?.label, effective: details(ws), defaultHours: DEFAULT_HOURS, pages: (pages || []).map(p => ({ url: p.url, title: p.title, desc: p.desc, chars: p.text.length })) };
+}
+app.get('/api/me', auth, wrap(async (req, res) => {
   const ws = req.workspace;
   // workspaces made before contact/hours extraction existed: refresh them once
-  if (!ws.facts && ws.status === 'ready' && !ws.upgrading) { ws.upgrading = true; buildWorkspace(ws).finally(() => { delete ws.upgrading; save(); }); }
-  res.json({ user: publicUser(req.user), workspace: wsView(ws), voiceEnabled: !!XI_KEY });
+  if (!ws.facts && ws.status === 'ready' && !building.has(ws.id)) buildWorkspace(ws.id);
+  res.json({ user: publicUser(req.user), workspace: wsView(ws), voiceEnabled: !!XI_KEY, usage: await usageView(ws), signIn: { available: providerList(), connected: await store.listIdentityProviders(req.user.id), hasPassword: !!req.user.hash } });
+}));
+
+app.post('/api/workspace/rebuild', auth, (req, res) => {
+  if (building.has(req.workspace.id)) return res.status(409).json({ error: 'Already working on it.' });
+  buildWorkspace(req.workspace.id); res.json({ ok: true });
+});
+// retry only the voice agent (after "voice-failed")
+app.post('/api/workspace/retry-voice', auth, (req, res) => {
+  const ws = req.workspace;
+  if (!XI_KEY) return res.status(400).json({ error: 'Voice is not switched on.' });
+  if (!ws.pages?.length) return res.status(400).json({ error: 'Read your website first.' });
+  if (building.has(ws.id)) return res.status(409).json({ error: 'Already working on it.' });
+  buildWorkspace(ws.id, { readSite: false }); res.json({ ok: true });
 });
 
-app.post('/api/workspace/rebuild', auth, (req, res) => { buildWorkspace(req.workspace); res.json({ ok: true }); });
-
-app.patch('/api/workspace/agent', auth, async (req, res) => {
-  const ws = req.workspace, b = req.body || {};
+app.patch('/api/workspace/agent', auth, wrap(async (req, res) => {
+  const b = req.body || {};
   const bad = (field, error) => res.status(400).json({ error, field });
   if (b.agentName !== undefined && !/^[\p{L}][\p{L} .'-]{1,29}$/u.test(String(b.agentName).trim())) return bad('agentName', 'Agent name should be 2–30 letters, like "Ava".');
   if (b.firstMessage !== undefined) { const g = String(b.firstMessage).trim(); if (g.length < 10 || g.length > 300) return bad('firstMessage', 'Greeting should be between 10 and 300 characters.'); }
   if (b.phone !== undefined && phoneError(b.phone)) return bad('phone', phoneError(b.phone));
   if (b.email !== undefined && String(b.email).trim() && !emailOk(String(b.email).trim())) return bad('email', 'Please enter a valid email address, like hello@company.com.');
   if (b.hours !== undefined && String(b.hours).length > 200) return bad('hours', 'Please keep opening hours short (under 200 characters).');
-  if (b.agentName !== undefined) {
-    const oldName = ws.agentName, newName = String(b.agentName).trim();
-    // keep the greeting in step with a renamed agent
-    if (b.firstMessage === undefined || String(b.firstMessage).trim() === ws.firstMessage) b.firstMessage = ws.firstMessage.split(oldName).join(newName);
-    else b.firstMessage = String(b.firstMessage).split(oldName).join(newName);
-    ws.agentName = newName;
+  let ws = await store.updateWorkspace(req.workspace.id, w => {
+    if (b.agentName !== undefined) {
+      const oldName = w.agentName, newName = String(b.agentName).trim();
+      // keep the greeting in step with a renamed agent
+      if (b.firstMessage === undefined || String(b.firstMessage).trim() === w.firstMessage) b.firstMessage = w.firstMessage.split(oldName).join(newName);
+      else b.firstMessage = String(b.firstMessage).split(oldName).join(newName);
+      w.agentName = newName;
+    }
+    if (b.firstMessage !== undefined) w.firstMessage = String(b.firstMessage).trim().slice(0, 300);
+    if (b.extraInstructions !== undefined) w.extraInstructions = String(b.extraInstructions).slice(0, 4000);
+    if (b.industry && INDUSTRIES[b.industry]) w.industry = b.industry;
+    w.details = w.details || {};
+    for (const k of ['hours', 'phone', 'email', 'address']) if (b[k] !== undefined) w.details[k] = String(b[k]).trim().slice(0, 300);
+  });
+  if (!XI_KEY || !ws.pages?.length || building.has(ws.id)) return res.json({ ok: true, workspace: wsView(ws) });
+  try {
+    const agentId = await syncAgent(ws);
+    ws = await store.updateWorkspace(ws.id, w => { w.agentId = agentId; w.status = 'ready'; w.error = null; });
+    res.json({ ok: true, workspace: wsView(ws) });
+  } catch (e) {
+    console.error('Agent update failed for', ws.id, e.message);
+    if (!voiceReady(ws)) ws = await store.updateWorkspace(ws.id, w => { w.status = 'voice-failed'; w.error = 'Your voice agent could not be created. Please try again.'; });
+    res.status(502).json({ error: 'Your settings are saved, but the voice agent could not be updated. Please try again in a minute.', workspace: wsView(ws) });
   }
-  if (b.firstMessage !== undefined) ws.firstMessage = String(b.firstMessage).trim().slice(0, 300);
-  if (b.extraInstructions !== undefined) ws.extraInstructions = String(b.extraInstructions).slice(0, 4000);
-  if (b.industry && INDUSTRIES[b.industry]) ws.industry = b.industry;
-  ws.details = ws.details || {};
-  for (const k of ['hours', 'phone', 'email', 'address']) if (b[k] !== undefined) ws.details[k] = String(b[k]).trim().slice(0, 300);
-  save();
-  try { await syncAgent(ws); save(); res.json({ ok: true, workspace: wsView(ws) }); }
-  catch (e) { res.status(502).json({ error: e.message }); }
-});
+}));
 
-app.post('/api/workspace/checklist', auth, (req, res) => {
-  const k = String(req.body?.key || '');
-  if (k) { req.workspace.checklist[k] = true; save(); }
+app.post('/api/workspace/checklist', auth, wrap(async (req, res) => {
+  const k = String(req.body?.key || '').slice(0, 20);
+  if (/^[a-z]+$/.test(k)) await store.updateWorkspace(req.workspace.id, w => { w.checklist = { ...(w.checklist || {}), [k]: true }; });
   res.json({ ok: true });
-});
+}));
 
-app.post('/api/ask', auth, (req, res) => {
+app.post('/api/ask', auth, wrap(async (req, res) => {
   const ws = req.workspace;
   if (!ws.pages?.length) return res.json({ answer: 'I am still reading your website. Give me a few seconds…', sources: [] });
-  ws.checklist.asked = true; save();
+  if (!ws.checklist?.asked) await store.updateWorkspace(ws.id, w => { w.checklist = { ...(w.checklist || {}), asked: true }; });
   res.json(answerFromSite(ws, String(req.body?.question || '').slice(0, 500)));
-});
+}));
 
-app.get('/api/conversations', auth, async (req, res) => {
+app.get('/api/conversations', auth, wrap(async (req, res) => {
   const ws = req.workspace;
   if (!XI_KEY || !ws.agentId) return res.json({ conversations: [] });
   try {
     const out = await xi(`/v1/convai/conversations?agent_id=${encodeURIComponent(ws.agentId)}&page_size=50`);
-    res.json({ conversations: out.conversations || [] });
-  } catch (e) { res.status(502).json({ error: e.message }); }
-});
-app.get('/api/conversations/:cid', auth, async (req, res) => {
+    res.json({ conversations: (out.conversations || []).filter(c => !c.agent_id || c.agent_id === ws.agentId) });
+  } catch (e) { console.error('List conversations failed:', e.message); res.status(502).json({ error: 'Could not load conversations. Please try again.' }); }
+}));
+app.get('/api/conversations/:cid', auth, wrap(async (req, res) => {
   const ws = req.workspace;
   if (!XI_KEY || !ws.agentId) return res.status(404).json({ error: 'Not found' });
   try {
     const out = await xi(`/v1/convai/conversations/${encodeURIComponent(req.params.cid)}`);
-    if (out.agent_id && out.agent_id !== ws.agentId) return res.status(404).json({ error: 'Not found' });
+    // only show a transcript the provider says belongs to this workspace's agent; anything else is refused
+    if (!out || out.agent_id !== ws.agentId) return res.status(404).json({ error: 'Not found' });
     res.json(out);
-  } catch (e) { res.status(502).json({ error: e.message }); }
-});
+  } catch (e) { console.error('Get conversation failed:', e.message); res.status(502).json({ error: 'Could not load this conversation.' }); }
+}));
 
 // public share page data: /talk/<workspaceId>
-app.get('/api/public/:wid', (req, res) => {
-  const ws = db.workspaces.find(w => w.id === req.params.wid);
+app.get('/api/public/:wid', wrap(async (req, res) => {
+  const ws = await store.getWorkspace(req.params.wid);
   if (!ws) return res.status(404).json({ error: 'Not found' });
-  res.json({ company: ws.company, agentName: ws.agentName, agentId: ws.agentId, industryLabel: INDUSTRIES[ws.industry]?.label });
-});
+  res.json({ company: ws.company, agentName: ws.agentName, industryLabel: INDUSTRIES[ws.industry]?.label, available: voiceReady(ws) && !ws.paused });
+}));
 app.get('/talk/:wid', (req, res) => res.sendFile(path.join(__dirname, 'public', 'talk.html')));
 
-app.listen(PORT, () => console.log(`Leanova Voice running on http://localhost:${PORT}  (voice agents: ${XI_KEY ? 'ON' : 'OFF — add ELEVENLABS_API_KEY to .env'})`));
+// ---------- calls: every call is admitted, limited and settled here ----------
+const selfOrigin = req => `${req.protocol}://${req.get('host')}`;
+function allowedOrigins(req, ws) {
+  const set = new Set([selfOrigin(req)]);
+  try {
+    const u = new URL(ws.website), bare = u.hostname.replace(/^www\./, '');
+    for (const h of [bare, 'www.' + bare]) for (const p of ['https:', 'http:']) set.add(`${p}//${h}`);
+  } catch {}
+  for (const o of ws.allowedOrigins || []) set.add(o);
+  return set;
+}
+// the embed runs on the business's own website, so these two endpoints answer cross-origin requests
+function cors(req, res) {
+  if (req.headers.origin) { res.setHeader('Access-Control-Allow-Origin', req.headers.origin); res.setHeader('Vary', 'Origin'); }
+  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+}
+app.options(['/api/call/start', '/api/call/end'], (req, res) => { cors(req, res); res.sendStatus(204); });
+
+const REFUSED = {
+  allowance: 'The free trial minutes for this agent are used up. Please contact the business directly.',
+  busy: 'This agent is already on the maximum number of calls. Please try again in a few minutes.',
+  capacity: 'All lines are busy right now. Please try again in a few minutes.',
+  'text-limit': 'Daily chat limit reached. Quick answers from your website are still available.',
+};
+app.post('/api/call/start', rate('call', 20, 3600e3), wrap(async (req, res) => {
+  cors(req, res);
+  const b = req.body || {};
+  const kind = b.kind === 'text' ? 'text' : 'voice';
+  let ws = b.workspaceId ? await store.getWorkspace(String(b.workspaceId)) : b.agentId ? await store.findWorkspaceByAgentId(String(b.agentId)) : null;
+  if (!ws) return res.status(404).json({ error: 'This agent was not found.' });
+  if (kind === 'text') {
+    const me = await currentUser(req); // text chat is the owner's dashboard test only
+    if (!me || me.workspaceId !== ws.id || req.headers.origin !== selfOrigin(req)) return res.status(403).json({ error: 'Please log in.' });
+  } else if (!allowedOrigins(req, ws).has(req.headers.origin || '')) {
+    return res.status(403).json({ error: 'Calls to this agent are not allowed from this website.' });
+  }
+  if (!voiceReady(ws)) return res.status(409).json({ error: 'This agent is not live yet.' });
+  if (ws.paused) return res.status(403).json({ error: 'This agent is paused.' });
+  const r = await store.reserveCall({ id: id() + id(), workspaceId: ws.id, kind, ...LIMITS, allowanceSeconds: LIMITS.trialSeconds });
+  if (!r.ok) return res.status(429).json({ error: REFUSED[r.reason] || 'Calls are not available right now.', reason: r.reason });
+  try {
+    const out = await xi(`/v1/convai/conversation/get-signed-url?agent_id=${encodeURIComponent(ws.agentId)}`, { timeoutMs: 10000 });
+    if (!out.signed_url) throw new Error('No signed URL');
+    res.json({ sessionId: r.call.id, signedUrl: out.signed_url, maxSeconds: r.call.maxSeconds });
+  } catch (e) {
+    await store.settleCall(r.call.id, 0); // nothing started, release the reservation
+    console.error('Signed URL failed for', ws.id, e.message);
+    res.status(502).json({ error: 'The call could not be started. Please try again.' });
+  }
+}));
+// sendBeacon (used when the page closes) posts text/plain, so that is accepted here too
+app.post('/api/call/end', express.text({ type: 'text/plain', limit: '2kb' }), rate('callend', 60, 3600e3), wrap(async (req, res) => {
+  cors(req, res);
+  let b = req.body || {};
+  if (typeof b === 'string') { try { b = JSON.parse(b); } catch { b = {}; } }
+  const call = await store.getCall(String(b.sessionId || ''));
+  if (!call) return res.status(404).json({ error: 'Not found' });
+  const cid = String(b.conversationId || '').slice(0, 120);
+  if (cid && /^[\w-]+$/.test(cid)) await store.setCallConversation(call.id, cid);
+  settleOne(call.id).catch(e => console.warn('Settle later:', e.message));
+  res.json({ ok: true });
+}));
+
+// Settles a call from the provider's own record, exactly once.
+// Until then the full reservation counts against the allowance, so late or missing reports never allow extra calls.
+async function settleOne(callId) {
+  const call = await store.getCall(callId);
+  if (!call || call.status !== 'open') return;
+  const now = Date.now();
+  const expired = now > call.started + (call.maxSeconds + 120) * 1000;
+  if (call.kind === 'text') { if (expired) await store.settleCall(call.id, 0); return; }
+  const ws = await store.getWorkspace(call.workspaceId);
+  if (!ws?.agentId || !XI_KEY) { if (expired) await store.settleCall(call.id, call.maxSeconds); return; }
+  let cid = call.conversationId;
+  if (!cid) {
+    if (now < call.started + 60e3) return;
+    // find the conversation this admission started (signed URLs are only valid for 15 minutes)
+    const list = await xi(`/v1/convai/conversations?agent_id=${encodeURIComponent(ws.agentId)}&page_size=50`);
+    const from = call.started / 1000 - 5, to = call.started / 1000 + 15 * 60;
+    const cands = (list.conversations || []).filter(c => (!c.agent_id || c.agent_id === ws.agentId) && c.start_time_unix_secs >= from && c.start_time_unix_secs <= to)
+      .sort((a, b) => a.start_time_unix_secs - b.start_time_unix_secs);
+    for (const c of cands) if (await store.setCallConversation(call.id, c.conversation_id)) { cid = c.conversation_id; break; }
+    if (!cid) { if (now > call.started + 16 * 60e3) await store.settleCall(call.id, 0); return; } // nothing started
+  }
+  const conv = await xi(`/v1/convai/conversations/${encodeURIComponent(cid)}`);
+  const startSec = conv?.metadata?.start_time_unix_secs;
+  if (!conv || conv.agent_id !== ws.agentId || (startSec && startSec < call.started / 1000 - 5)) {
+    await store.settleCall(call.id, call.maxSeconds); // the reported conversation is not this call: charge the full reservation
+    return;
+  }
+  if (['done', 'failed'].includes(conv.status)) await store.settleCall(call.id, conv.metadata?.call_duration_secs ?? call.maxSeconds);
+  else if (now > call.started + (call.maxSeconds + 600) * 1000) await store.settleCall(call.id, call.maxSeconds);
+}
+let sweeping = false;
+setInterval(async () => {
+  if (sweeping) return; sweeping = true;
+  try { for (const c of await store.openCalls()) await settleOne(c.id).catch(e => console.warn('Settle later:', c.id, e.message)); }
+  finally { sweeping = false; }
+}, num(env.SETTLE_INTERVAL_MS, 30000)).unref();
+
+app.use((err, req, res, next) => {
+  console.error('Request failed:', req.method, req.path, err);
+  if (res.headersSent) return next(err);
+  res.status(500).json({ error: 'Something went wrong. Please try again.' });
+});
+
+const HOST = env.HOST || undefined;
+app.listen(PORT, HOST, () => console.log(`Leanova Voice running on http://localhost:${PORT}  (voice agents: ${XI_KEY ? 'ON' : 'OFF — add ELEVENLABS_API_KEY to .env'}; database: ${env.DATABASE_URL ? 'Postgres' : 'local file'}; sign-in buttons: ${providerList().map(p => p.label).join(', ') || 'none'})`));
