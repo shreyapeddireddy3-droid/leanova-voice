@@ -22,8 +22,10 @@
   </form>
 </div>
 <script>
+  addPasswordToggle(document.getElementById('f'));
   document.getElementById('f').onsubmit = async e => {
     e.preventDefault();
+    if (!validateForm(e.target)) return;
     const msg = document.getElementById('msg'), btn = document.getElementById('btn');
     btn.disabled = true;
     try { await postJSON('/api/login', Object.fromEntries(new FormData(e.target))); location.href = '/app'; }

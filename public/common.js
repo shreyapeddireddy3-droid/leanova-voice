@@ -96,33 +96,86 @@ async function postJSON(url, body) {
   return j;
 }
 
+// the small red message under a field (created on first use)
+function errEl(input) {
+  const box = input.closest('.field') || input.parentElement;
+  let s = box.querySelector('.ferr');
+  if (!s) { s = document.createElement('small'); s.className = 'ferr'; s.style.cssText = 'display:block;color:#DC2626;margin-top:5px;font-weight:600'; box.appendChild(s); }
+  return s;
+}
 // show an error under one field (or clear it)
 function fieldError(form, name, msg) {
   const input = form.querySelector(`[name="${name}"]`);
   if (!input) return;
-  let el = input.parentElement.querySelector('.ferr');
-  if (!el) { el = document.createElement('small'); el.className = 'ferr'; el.style.cssText = 'display:block;color:#DC2626;margin-top:5px;font-weight:600'; input.after(el); }
-  el.textContent = msg || '';
+  errEl(input).textContent = msg || '';
   input.style.borderColor = msg ? '#DC2626' : '';
   if (msg) input.focus();
 }
+// rules for each field name; returns an error message or ''
+const NAME_OK = /^[\p{L}][\p{L} .'-]{1,59}$/u;
+const RULES = {
+  name: v => !NAME_OK.test(v) ? 'Please enter your full name (letters only).' : '',
+  firstName: v => !NAME_OK.test(v) ? 'Please use letters only.' : '',
+  lastName: v => !NAME_OK.test(v) ? 'Please use letters only.' : '',
+  agentName: v => !/^[\p{L}][\p{L} .'-]{1,29}$/u.test(v) ? 'Agent name should be 2–30 letters, like "Ava".' : '',
+  email: v => !/^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(v) ? 'Please enter a valid email address, like name@company.com.' : '',
+  password: (v, f) => v.length < 8 ? 'Password must be at least 8 characters.'
+    : (f.dataset.strict && (!/[a-z]/i.test(v) || !/\d/.test(v))) ? 'Password must have at least one letter and one number.' : '',
+  company: v => v.length < 2 ? 'Please enter your company name.' : '',
+  website: v => !/^(https?:\/\/)?([a-z0-9-]+\.)+[a-z]{2,}(:\d+)?(\/.*)?$/i.test(v) ? 'Please enter a valid website, like www.yourcompany.com.' : '',
+  phone: v => { const d = v.replace(/\D/g, ''); return (!/^\+?[\d\s()-]{7,20}$/.test(v) || d.length < 10 || d.length > 13) ? 'Please enter a valid phone number (10 digits, with country code if outside India).' : ''; },
+  firstMessage: v => v.length < 10 ? 'Greeting is too short (at least 10 characters).' : v.length > 300 ? 'Greeting is too long (max 300 characters).' : '',
+};
+// checks every field; shows the message under each wrong field; returns true when all is fine
+function validateForm(form) {
+  let first = null;
+  form.querySelectorAll('input[name],textarea[name],select[name]').forEach(el => {
+    const v = el.value.trim(), rule = RULES[el.name];
+    let err = '';
+    if (!v) err = el.required ? 'This field is required.' : '';
+    else if (rule) err = rule(v, form);
+    const s = errEl(el);
+    if (!err && el.dataset.remoteErr) err = el.dataset.remoteErr; // error found by the server check (typo domain, site not found)
+    s.textContent = err;
+    el.style.borderColor = err ? '#DC2626' : '';
+    if (err && !first) first = el;
+  });
+  if (first) first.focus();
+  return !first;
+}
+// password show / hide
+function addPasswordToggle(form) {
+  const pw = form.querySelector('input[type=password]');
+  if (!pw) return;
+  const wrap = document.createElement('div'); wrap.style.position = 'relative';
+  pw.parentNode.insertBefore(wrap, pw); wrap.appendChild(pw);
+  const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Show';
+  b.style.cssText = 'position:absolute;right:10px;top:50%;transform:translateY(-50%);border:0;background:none;color:#0B7A6B;font:inherit;font-weight:700;font-size:13px;cursor:pointer';
+  b.onclick = () => { const show = pw.type === 'password'; pw.type = show ? 'text' : 'password'; b.textContent = show ? 'Hide' : 'Show'; };
+  wrap.appendChild(b);
+}
+
 // check email + website as soon as the user leaves the field
 function liveCheck(form) {
   ['email', 'website'].forEach(name => {
     const input = form.querySelector(`[name="${name}"]`);
     if (!input) return;
-    input.addEventListener('input', () => fieldError(form, name, ''));
+    const show = (msg, color) => {
+      errEl(input).textContent = msg; input.style.borderColor = color;
+    };
+    input.addEventListener('input', () => { input.dataset.remoteErr = ''; show('', ''); });
     input.addEventListener('blur', async () => {
       const v = input.value.trim();
       if (!v) return;
-      const el = input.parentElement.querySelector('.ferr');
-      if (name === 'website') { fieldError(form, name, ''); input.style.borderColor = '#F59E0B'; }
+      const local = RULES[name](v, form);
+      if (local) return show(local, '#DC2626');
+      if (name === 'website') show('Checking website…', '#F59E0B');
       try {
         const r = await postJSON('/api/check', { [name]: v });
         if (input.value.trim() !== v) return;
-        if (r.error) { const e = r.error; fieldError(form, name, ''); const s = input.parentElement.querySelector('.ferr'); s.textContent = e; input.style.borderColor = '#DC2626'; }
-        else { input.style.borderColor = '#0F9D8A'; if (el) el.textContent = ''; }
-      } catch {}
+        input.dataset.remoteErr = r.error || '';
+        r.error ? show(r.error, '#DC2626') : show('', '#0F9D8A');
+      } catch { show('', ''); }
     });
   });
 }

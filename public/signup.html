@@ -21,13 +21,13 @@
     <div style="margin-top:28px;max-width:420px" id="scene"></div>
   </div>
   <div class="split-right">
-    <form id="f" novalidate>
+    <form id="f" novalidate data-strict="1">
       <h2 style="font-size:28px">Create your free workspace</h2>
       <p class="muted">Already have an account? <a href="/login">Log in</a></p>
       <div class="form-msg" id="msg"></div>
       <div class="field"><label>Your name <span class="req">*</span></label><input name="name" required autocomplete="name"></div>
       <div class="field"><label>Work email <span class="req">*</span></label><input name="email" type="email" required autocomplete="email"></div>
-      <div class="field"><label>Password <span class="req">*</span></label><input name="password" type="password" minlength="8" required autocomplete="new-password" placeholder="At least 8 characters"></div>
+      <div class="field"><label>Password <span class="req">*</span></label><input name="password" type="password" minlength="8" required autocomplete="new-password" placeholder="At least 8 characters, with a letter and a number"></div>
       <div class="field"><label>Company name <span class="req">*</span></label><input name="company" required autocomplete="organization"></div>
       <div class="field"><label>Company website <span class="req">*</span></label><input name="website" required placeholder="www.yourcompany.com"></div>
       <div class="field"><label>Industry <span class="req">*</span></label><select name="industry" id="ind"></select></div>
@@ -42,8 +42,10 @@
   const sc = () => { const k = document.getElementById('ind').value; document.getElementById('scene').innerHTML = domainScene(DOMAINS.find(d => d.key === k)); };
   document.getElementById('ind').onchange = sc; sc();
   liveCheck(document.getElementById('f'));
+  addPasswordToggle(document.getElementById('f'));
   document.getElementById('f').onsubmit = async e => {
     e.preventDefault();
+    if (!validateForm(e.target)) return;
     const msg = document.getElementById('msg'), btn = document.getElementById('btn');
     msg.className = 'form-msg';
     btn.disabled = true; btn.textContent = 'Checking your details…';
