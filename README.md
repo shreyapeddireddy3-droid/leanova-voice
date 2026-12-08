@@ -36,13 +36,16 @@ call limits and settlement, restart persistence, account isolation and rate limi
 `ready` (shown as "Agent ready") means the voice agent was created and confirmed. Other states:
 `knowledge-ready` (no ElevenLabs key), `voice-failed` (with a "Try again" button), `error` (website could not be read).
 
-## Sign in with Google, Microsoft or Apple
-Each button appears on the login and sign-up pages once its values are set (see `.env.example`), and Apple needs an Apple
-Developer account. Register `<PUBLIC_URL>/auth/<google|microsoft|apple>/callback` as the return link with each provider.
-- A new person who signs in with a button adds their company and website, with no password.
-- A sign-in is never joined to an existing account by email alone. An owner with a password logs in first, then uses
-  "Connect Google / Microsoft / Apple sign-in" in the dashboard.
-- Apple returns to the app with a form POST, so the site must be on HTTPS.
+## Sign in with Microsoft
+The same kind of sign-in HKAIVERSE uses (Microsoft Entra), kept separate from HKAIVERSE:
+- Leanova uses its **own** app registration. Only tokens issued to Leanova's client ID by the configured issuer are accepted,
+  so a HKAIVERSE login cannot open Leanova Voice (and a Leanova login cannot open HKAIVERSE).
+- Leanova accounts, workspaces and permissions live only in Leanova's database. Nothing is read from or shared with HKAIVERSE.
+- Optional guards: `MICROSOFT_BLOCKED_CLIENT_IDS` (refuse to start with HKAIVERSE's registration), `MICROSOFT_ALLOWED_TENANTS`, `MICROSOFT_REQUIRED_ROLE`.
+- The button appears once `MICROSOFT_ISSUER` and `MICROSOFT_CLIENT_ID` are set (see `.env.example`).
+  Register `<PUBLIC_URL>/auth/microsoft/callback` as the redirect URI.
+- A new person who signs in with Microsoft adds their company, with no password. A Microsoft sign-in is never joined to an
+  existing account by email alone: the owner logs in with the password first, then uses "Connect Microsoft sign-in" in the dashboard.
 
 ## Before going live (still to do)
 - Check the ElevenLabs workspace: agent authentication works with the pinned SDK, real call durations, and account-level spending limits.

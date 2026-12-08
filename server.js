@@ -58,9 +58,9 @@ function getCookie(req, name) {
   try { return decodeURIComponent(m.slice(name.length + 1)); } catch { return null; } // malformed cookie = not signed in
 }
 const secureFlag = req => (PROD || req.secure ? '; Secure' : '');
-function setCookie(req, res, name, value, maxAgeSec, { sameSite = 'Lax', secure = false } = {}) {
+function setCookie(req, res, name, value, maxAgeSec) {
   const prev = res.getHeader('Set-Cookie'); const list = prev ? [].concat(prev) : [];
-  list.push(`${name}=${encodeURIComponent(value)}; HttpOnly; Path=/; SameSite=${sameSite}; Max-Age=${maxAgeSec}${secure ? '; Secure' : secureFlag(req)}`);
+  list.push(`${name}=${encodeURIComponent(value)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${maxAgeSec}${secureFlag(req)}`);
   res.setHeader('Set-Cookie', list);
 }
 async function startSession(req, res, userId) {
@@ -557,7 +557,7 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '200kb' }));
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 
-// sign in with Google / Microsoft / Apple: each one is on only when its settings are present
+// "Sign in with Microsoft": on only when its settings are present (Leanova's own registration, separate from HKAIVERSE)
 const PROVIDERS = new Map(providerConfigs(env).map(c => [c.key, createProvider(c)]));
 const signed = signer(SESSION_SECRET);
 const providerList = () => [...PROVIDERS.values()].map(p => ({ key: p.key, label: p.label }));
@@ -647,7 +647,7 @@ app.post('/api/login', wrap(async (req, res) => {
   const user = await store.findUserByEmail(email);
   if (!(await checkPassword(String(req.body?.password || ''), user))) {
     limited(key, 10, 15 * 60e3); // count the failure
-    return res.status(400).json({ error: user && !user.hash ? 'This account has no password. Use the sign-in button you signed up with.' : 'Wrong email or password.' });
+    return res.status(400).json({ error: user && !user.hash ? 'This account has no password. Use Sign in with Microsoft.' : 'Wrong email or password.' });
   }
   await startSession(req, res, user.id);
   res.json({ ok: true });
@@ -659,12 +659,12 @@ app.post('/api/logout', wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 
-// ---------- sign in with Google / Microsoft / Apple ----------
+// ---------- sign in with Microsoft ----------
 const baseUrl = req => (env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
 const callbackUrl = (req, p) => p.configuredRedirect || `${baseUrl(req)}/auth/${p.key}/callback`;
 const fail = (res, msg, to = '/login') => res.redirect(to + '?error=' + encodeURIComponent(msg));
 
-// /auth/google/start, /auth/microsoft/start, /auth/apple/start   (?link=1 connects it to the account that is logged in)
+// /auth/microsoft/start   (?link=1 connects Microsoft to the account that is logged in)
 app.get('/auth/:provider/start', rate('signin', 20, 15 * 60e3), wrap(async (req, res) => {
   const p = PROVIDERS.get(req.params.provider);
   if (!p) return res.redirect('/login');
@@ -673,8 +673,7 @@ app.get('/auth/:provider/start', rate('signin', 20, 15 * 60e3), wrap(async (req,
   const redirectUri = callbackUrl(req, p);
   const b = await p.begin(redirectUri);
   const value = signed.sign({ provider: p.key, state: b.state, nonce: b.nonce, verifier: b.verifier, redirectUri, link: me?.id || null, exp: Date.now() + 10 * 60e3 });
-  // Apple answers with a POST from its own site, which only carries SameSite=None cookies
-  setCookie(req, res, 'lv_signin', value, 600, p.formPost ? { sameSite: 'None', secure: true } : {});
+  setCookie(req, res, 'lv_signin', value, 600);
   res.redirect(b.url);
 }));
 
@@ -682,9 +681,9 @@ const finishSignIn = wrap(async (req, res) => {
   const p = PROVIDERS.get(req.params.provider);
   if (!p) return res.redirect('/login');
   const t = signed.unsign(getCookie(req, 'lv_signin'));
-  setCookie(req, res, 'lv_signin', '', 0, p.formPost ? { sameSite: 'None', secure: true } : {});
+  setCookie(req, res, 'lv_signin', '', 0);
   let who;
-  try { who = await p.finish(req.method === 'POST' ? req.body || {} : req.query, t); }
+  try { who = await p.finish(req.query, t); }
   catch (e) { console.warn(`${p.label} sign-in failed:`, e.message); return fail(res, e.message); }
   if (t.link) { // connecting a sign-in button to an existing account
     try { await store.linkIdentity(t.link, who.iss, who.sub, p.key); } catch (e) { return fail(res, e.message, '/app'); }
@@ -701,7 +700,6 @@ const finishSignIn = wrap(async (req, res) => {
   res.redirect('/signup?provider=' + p.key);
 });
 app.get('/auth/:provider/callback', finishSignIn);
-app.post('/auth/:provider/callback', express.urlencoded({ extended: false, limit: '20kb' }), finishSignIn);
 
 app.get('/api/signup/pending', (req, res) => {
   const pnd = signed.unsign(getCookie(req, 'lv_pending'));
