@@ -13,7 +13,10 @@ const PORT = process.env.PORT || 3000;
 const XI_KEY = process.env.ELEVENLABS_API_KEY || '';
 const XI_VOICE = process.env.ELEVENLABS_VOICE_ID || '';
 const XI = 'https://api.elevenlabs.io';
-const DB_FILE = path.join(__dirname, 'data', 'db.json');
+// data folder: on Azure App Service use /home/data (private, persistent, encrypted at rest)
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+const DB_FILE = path.join(DATA_DIR, 'db.json');
 
 // ---------- tiny database: Postgres when DATABASE_URL is set (hosting), else a JSON file (local) ----------
 let db = { users: [], sessions: {}, workspaces: [], leads: [] };
@@ -30,7 +33,7 @@ function save() {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     if (pool) pool.query("INSERT INTO app_state (id, data) VALUES ('main', $1) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data", [JSON.stringify(db)]).catch(e => console.error('DB save failed:', e.message));
-    else fs.writeFileSync(DB_FILE, JSON.stringify(db, null, 2));
+    else { fs.writeFileSync(DB_FILE + '.tmp', JSON.stringify(db), { mode: 0o600 }); fs.renameSync(DB_FILE + '.tmp', DB_FILE); } // write-then-rename: never a half-written file
   }, 50);
 }
 const id = () => crypto.randomBytes(9).toString('base64url');
