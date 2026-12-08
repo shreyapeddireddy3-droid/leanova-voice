@@ -160,7 +160,7 @@ function renderChecklist() {
   $('#gs-list').innerHTML = s.map(x => `<li class="${x.done ? 'done' : ''} ${x.lock ? 'lock' : ''}" data-tab="${x.tab || ''}"><span class="c">${x.done ? '✓' : x.lock ? '🔒' : ''}</span>${x.t}</li>`).join('');
   document.querySelectorAll('#gs-list li[data-tab]').forEach(li => li.dataset.tab && (li.onclick = () => (location.hash = li.dataset.tab)));
 }
-// connect Microsoft to this account, so the owner can use "Sign in with Microsoft"
+// connect Google / Microsoft / Apple to this account, so the owner can use that button to log in
 function renderConnect() {
   const s = ME.signIn || {}, box = $('#signin-connect');
   const left = (s.available || []).filter(p => !(s.connected || []).includes(p.key));
