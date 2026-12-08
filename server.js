@@ -20,7 +20,7 @@ let db = { users: [], sessions: {}, workspaces: [], leads: [] };
 let pool = null;
 if (process.env.DATABASE_URL) {
   const { default: pg } = await import('pg');
-  pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.PGSSL === 'true' ? { rejectUnauthorized: false } : false });
+  pool = new pg.Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.PGSSL === 'true' ? { rejectUnauthorized: true } : false });
   await pool.query('CREATE TABLE IF NOT EXISTS app_state (id TEXT PRIMARY KEY, data JSONB NOT NULL)');
   const r = await pool.query("SELECT data FROM app_state WHERE id = 'main'");
   if (r.rows[0]) db = { ...db, ...r.rows[0].data };
@@ -81,15 +81,26 @@ function getCookie(req, name) {
   const m = (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith(name + '='));
   return m ? decodeURIComponent(m.slice(name.length + 1)) : null;
 }
-function startSession(res, userId) {
+const SESSION_MS = 7 * 24 * 60 * 60 * 1000;
+const tokenKey = token => crypto.createHash('sha256').update(String(token || '')).digest('hex');
+function cookie(req, value, maxAgeSec) {
+  const secure = req.secure ? '; Secure' : '';
+  return `lv_session=${value}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${maxAgeSec}${secure}`;
+}
+function startSession(req, res, userId) {
+  // drop this user's expired sessions, then issue a fresh token (only its hash is stored)
+  const now = Date.now();
+  for (const [k, s] of Object.entries(db.sessions)) if (now - s.created > SESSION_MS) delete db.sessions[k];
   const token = crypto.randomBytes(32).toString('hex');
-  db.sessions[token] = { userId, created: Date.now() };
+  db.sessions[tokenKey(token)] = { userId, created: now };
   save();
-  res.setHeader('Set-Cookie', `lv_session=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${60 * 60 * 24 * 30}`);
+  res.setHeader('Set-Cookie', cookie(req, token, SESSION_MS / 1000));
 }
 function auth(req, res, next) {
-  const s = db.sessions[getCookie(req, 'lv_session')];
-  const user = s && db.users.find(u => u.id === s.userId);
+  const key = tokenKey(getCookie(req, 'lv_session'));
+  const s = db.sessions[key];
+  if (s && Date.now() - s.created > SESSION_MS) { delete db.sessions[key]; save(); }
+  const user = s && Date.now() - s.created <= SESSION_MS && db.users.find(u => u.id === s.userId);
   if (!user) return res.status(401).json({ error: 'Please log in.' });
   req.user = user;
   req.workspace = db.workspaces.find(w => w.id === user.workspaceId);
@@ -139,16 +150,21 @@ async function checkWebsite(raw) {
 function isPrivateIp(ip) {
   if (net.isIPv4(ip)) {
     const [a, b] = ip.split('.').map(Number);
-    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+    return a === 10 || a === 127 || a === 0 || a >= 224 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || ip === '168.63.129.16';
   }
-  return ip === '::1' || ip.startsWith('fc') || ip.startsWith('fd') || ip.startsWith('fe80');
+  const v = ip.toLowerCase();
+  if (v.startsWith('::ffff:')) return isPrivateIp(v.slice(7));
+  return v === '::1' || v === '::' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80');
 }
 async function safeUrl(raw) {
   let u;
   try { u = new URL(/^https?:\/\//i.test(raw) ? raw : 'https://' + raw); } catch { throw new Error('That website address does not look right.'); }
   if (!['http:', 'https:'].includes(u.protocol)) throw new Error('Website must start with http or https.');
-  const { address } = await dns.lookup(u.hostname).catch(() => { throw new Error('Could not find that website.'); });
-  if (isPrivateIp(address)) throw new Error('That website address is not allowed.');
+  if (u.port && !['80', '443'].includes(u.port)) throw new Error('That website address is not allowed.');
+  if (u.username || u.password) throw new Error('That website address is not allowed.');
+  const all = await dns.lookup(u.hostname, { all: true }).catch(() => { throw new Error('Could not find that website.'); });
+  if (!all.length || all.some(a => isPrivateIp(a.address))) throw new Error('That website address is not allowed.');
   return u;
 }
 const decode = s => s
@@ -173,7 +189,13 @@ async function fetchPage(url) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), 9000);
   try {
-    const r = await fetch(url, { signal: ctrl.signal, redirect: 'follow', headers: { 'User-Agent': 'LeanovaVoiceBot/1.0 (+website reader)' } });
+    let r, next = url;
+    for (let hop = 0; hop < 5; hop++) { // follow redirects ourselves so each hop is checked
+      await safeUrl(next);
+      r = await fetch(next, { signal: ctrl.signal, redirect: 'manual', headers: { 'User-Agent': 'LeanovaVoiceBot/1.0 (+website reader)' } });
+      if (r.status < 300 || r.status >= 400 || !r.headers.get('location')) break;
+      next = new URL(r.headers.get('location'), next).href;
+    }
     if (!r.ok || !(r.headers.get('content-type') || '').includes('text/html')) return null;
     return (await r.text()).slice(0, 1_500_000);
   } catch { return null; } finally { clearTimeout(t); }
@@ -395,7 +417,54 @@ async function buildWorkspace(ws) {
 
 // ---------- app ----------
 const app = express();
-app.use(express.json({ limit: '200kb' }));
+app.disable('x-powered-by');
+app.set('trust proxy', 1); // Azure / Render sit behind a proxy: needed for HTTPS detection and client IPs
+app.use((req, res, next) => {
+  res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'microphone=(self), camera=(), geolocation=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  if (req.path !== '/leanova-call.js') {
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Content-Security-Policy', [
+      "default-src 'self'",
+      "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net blob: data:",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com",
+      "img-src 'self' data: blob:",
+      "media-src 'self' blob: data:",
+      "worker-src 'self' blob: data:",
+      "connect-src 'self' https: wss:",
+      "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'", "object-src 'none'",
+    ].join('; '));
+  } else res.setHeader('Access-Control-Allow-Origin', '*'); // the embed script may be loaded by customer websites
+  if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
+  next();
+});
+// simple in-memory rate limiter: max requests per window per client IP (+ optional key)
+const hits = new Map();
+function limit(name, max, windowMs, keyFn = () => '') {
+  return (req, res, next) => {
+    const k = `${name}|${req.ip}|${keyFn(req)}`, now = Date.now();
+    const h = (hits.get(k) || []).filter(x => now - x < windowMs);
+    if (h.length >= max) return res.status(429).json({ error: 'Too many attempts. Please wait a few minutes and try again.' });
+    h.push(now); hits.set(k, h); next();
+  };
+}
+setInterval(() => { const now = Date.now(); for (const [k, h] of hits) if (!h.some(x => now - x < 3600_000)) hits.delete(k); }, 600_000).unref();
+app.use('/api', (req, res, next) => {
+  if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) && !req.is('application/json') && req.headers['content-length'] !== '0' && req.path !== '/workspace/rebuild' && req.path !== '/logout')
+    return res.status(415).json({ error: 'Unsupported request.' });
+  next();
+});
+app.use(express.json({ limit: '200kb' })); // parse JSON before the login limiter reads the email
+app.use('/api/login', limit('login', 10, 15 * 60_000, req => String(req.body?.email || '').toLowerCase()));
+app.use('/api/signup', limit('signup', 5, 60 * 60_000));
+app.use('/api/demo', limit('demo', 5, 60 * 60_000));
+app.use('/api/check', limit('check', 40, 60_000));
+app.use('/api/ask', limit('ask', 30, 60_000));
+app.use('/api/workspace', limit('ws', 30, 60_000));
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 
 app.get('/api/config', (req, res) => res.json({ voiceEnabled: !!XI_KEY, industries: Object.fromEntries(Object.entries(INDUSTRIES).map(([k, v]) => [k, v.label])) }));
@@ -421,7 +490,7 @@ app.post('/api/demo', async (req, res) => {
   const pick = ['firstName', 'lastName', 'email', 'phone', 'company', 'website', 'industry', 'teamSize', 'callVolume', 'message'];
   const lead = { id: id(), created: new Date().toISOString(), ...Object.fromEntries(pick.map(k => [k, String(b[k] || '').slice(0, 2000)])) };
   db.leads.push(lead); save();
-  console.log('New demo request:', lead.firstName, lead.lastName, lead.company);
+  console.log('New demo request received:', lead.id);
   res.json({ ok: true });
 });
 
@@ -449,7 +518,7 @@ app.post('/api/signup', async (req, res) => {
   const user = { id: id(), name, email, ...hashPassword(b.password), workspaceId: ws.id, created: Date.now() };
   ws.ownerId = user.id;
   db.users.push(user); db.workspaces.push(ws); save();
-  startSession(res, user.id);
+  startSession(req, res, user.id);
   res.json({ ok: true });
   buildWorkspace(ws);
 });
@@ -458,17 +527,17 @@ app.post('/api/login', (req, res) => {
   const email = String(req.body?.email || '').trim().toLowerCase();
   const user = db.users.find(u => u.email === email);
   if (!user || !checkPassword(String(req.body?.password || ''), user)) return res.status(400).json({ error: 'Wrong email or password.' });
-  startSession(res, user.id);
+  startSession(req, res, user.id);
   res.json({ ok: true });
 });
 app.post('/api/logout', (req, res) => {
-  delete db.sessions[getCookie(req, 'lv_session')]; save();
-  res.setHeader('Set-Cookie', 'lv_session=; Path=/; Max-Age=0');
+  delete db.sessions[tokenKey(getCookie(req, 'lv_session'))]; save();
+  res.setHeader('Set-Cookie', cookie(req, '', 0));
   res.json({ ok: true });
 });
 
 function wsView(ws) {
-  const { pages, ...rest } = ws;
+  const { pages, ownerId, upgrading, ...rest } = ws;
   return { ...rest, industryLabel: INDUSTRIES[ws.industry]?.label, effective: details(ws), defaultHours: DEFAULT_HOURS, pages: (pages || []).map(p => ({ url: p.url, title: p.title, desc: p.desc, chars: p.text.length })) };
 }
 app.get('/api/me', auth, (req, res) => {
@@ -502,7 +571,7 @@ app.patch('/api/workspace/agent', auth, async (req, res) => {
   for (const k of ['hours', 'phone', 'email', 'address']) if (b[k] !== undefined) ws.details[k] = String(b[k]).trim().slice(0, 300);
   save();
   try { await syncAgent(ws); save(); res.json({ ok: true, workspace: wsView(ws) }); }
-  catch (e) { res.status(502).json({ error: e.message }); }
+  catch (e) { console.error('ElevenLabs error:', e.message); res.status(502).json({ error: 'The voice service is busy. Please try again in a moment.' }); }
 });
 
 app.post('/api/workspace/checklist', auth, (req, res) => {
@@ -524,7 +593,7 @@ app.get('/api/conversations', auth, async (req, res) => {
   try {
     const out = await xi(`/v1/convai/conversations?agent_id=${encodeURIComponent(ws.agentId)}&page_size=50`);
     res.json({ conversations: out.conversations || [] });
-  } catch (e) { res.status(502).json({ error: e.message }); }
+  } catch (e) { console.error('ElevenLabs error:', e.message); res.status(502).json({ error: 'The voice service is busy. Please try again in a moment.' }); }
 });
 app.get('/api/conversations/:cid', auth, async (req, res) => {
   const ws = req.workspace;
@@ -533,7 +602,7 @@ app.get('/api/conversations/:cid', auth, async (req, res) => {
     const out = await xi(`/v1/convai/conversations/${encodeURIComponent(req.params.cid)}`);
     if (out.agent_id && out.agent_id !== ws.agentId) return res.status(404).json({ error: 'Not found' });
     res.json(out);
-  } catch (e) { res.status(502).json({ error: e.message }); }
+  } catch (e) { console.error('ElevenLabs error:', e.message); res.status(502).json({ error: 'The voice service is busy. Please try again in a moment.' }); }
 });
 
 // public share page data: /talk/<workspaceId>
