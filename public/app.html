@@ -110,6 +110,7 @@
       <a href="#share" data-tab="share">🔗 Share &amp; embed</a>
     </nav>
     <div class="side-foot"><div id="user-email" class="muted"></div>
+      <div id="signin-connect" style="display:none;margin:8px 0;font-size:13px"></div>
       <a href="#" id="logout" style="font-weight:600">Log out</a>
       <p class="powered" style="margin-top:12px">Powered by <b>Leanova</b></p></div>
   </aside>
@@ -123,10 +124,10 @@ let ME = null, CFG = null, TAB = 'home', CHAT = [], TCHAT = [];
 const $ = s => document.querySelector(s);
 
 async function api(url, opts = {}) {
-  const r = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opts });
+  const r = await fetch(url, { headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(30000), ...opts });
   if (r.status === 401) { location.href = '/login'; throw new Error('login'); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(j.error || 'Something went wrong'); e.field = j.field; throw e; }
+  if (!r.ok) { const e = new Error(j.error || 'Something went wrong'); e.field = j.field; e.workspace = j.workspace; throw e; }
   return j;
 }
 async function load() {
@@ -135,6 +136,7 @@ async function load() {
   if (!w.goal && ['reading', 'choose-goal'].includes(w.status)) { location.href = '/setup'; throw new Error('setup'); }
   $('#ws-name').textContent = w.company; $('#ws-av').textContent = w.company[0].toUpperCase();
   $('#user-email').textContent = ME.user.email;
+  renderConnect();
   renderChecklist();
   return w;
 }
@@ -158,14 +160,31 @@ function renderChecklist() {
   $('#gs-list').innerHTML = s.map(x => `<li class="${x.done ? 'done' : ''} ${x.lock ? 'lock' : ''}" data-tab="${x.tab || ''}"><span class="c">${x.done ? '✓' : x.lock ? '🔒' : ''}</span>${x.t}</li>`).join('');
   document.querySelectorAll('#gs-list li[data-tab]').forEach(li => li.dataset.tab && (li.onclick = () => (location.hash = li.dataset.tab)));
 }
+// connect Google / Microsoft / Apple to this account, so the owner can use that button to log in
+function renderConnect() {
+  const s = ME.signIn || {}, box = $('#signin-connect');
+  const left = (s.available || []).filter(p => !(s.connected || []).includes(p.key));
+  const done = (s.available || []).filter(p => (s.connected || []).includes(p.key));
+  if (!(s.available || []).length) { box.style.display = 'none'; return; }
+  box.style.display = 'block';
+  box.innerHTML = (done.length ? `<div class="muted">Signs in with ${done.map(p => esc(p.label)).join(', ')}</div>` : '')
+    + left.map(p => `<a href="/auth/${p.key}/start?link=1" style="display:block;font-weight:600;margin-top:4px">Connect ${esc(p.label)} sign-in</a>`).join('');
+}
+const pageMsg = new URLSearchParams(location.search);
+if (pageMsg.get('error')) alert(pageMsg.get('error'));
+if (pageMsg.get('error') || pageMsg.get('connected')) history.replaceState(null, '', '/app' + location.hash);
 async function mark(key) { if (!ME.workspace.checklist[key]) { ME.workspace.checklist[key] = true; renderChecklist(); api('/api/workspace/checklist', { method: 'POST', body: JSON.stringify({ key }) }); } }
 
 function statusBadge(w) {
   if (w.status === 'reading') return `<span class="status busy">⏳ Reading your website…</span>`;
   if (w.status === 'creating-agent') return `<span class="status busy">⏳ Building your voice agent…</span>`;
-  if (w.status === 'error' || w.error) return `<span class="status err">⚠ ${esc(w.error || 'Error')}</span>`;
-  return `<span class="status">● Agent ready</span>`;
+  if (w.status === 'error') return `<span class="status err">⚠ ${esc(w.error || 'Error')}</span>`;
+  if (w.status === 'voice-failed') return `<span class="status err">⚠ Voice agent not created <button class="btn btn-line btn-sm retry-voice" style="padding:2px 10px;margin-left:6px">Try again</button></span>`;
+  if (w.voiceReady) return `<span class="status">● Agent ready</span>`;
+  return `<span class="status busy">● Knowledge ready · voice not switched on</span>`;
 }
+const BUSY = ['reading', 'creating-agent'];
+const mins = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 function header(title, sub, right = '') {
   return `<div class="top"><div><h2 style="font-size:28px;margin:0">${title}</h2><p class="muted" style="margin:4px 0 0">${sub}</p></div><div style="display:flex;gap:10px;align-items:center">${right}${statusBadge(ME.workspace)}</div></div>`;
 }
@@ -236,8 +255,9 @@ const TABS = {
         <small class="ferr" id="collect-err" style="display:block;color:#DC2626;margin-top:5px;font-weight:600"></small>
       </div></details>
 
-      <details class="sec"><summary>Call settings <small>Call length</small></summary><div class="in">
-        <div class="field" style="max-width:260px;margin:0"><label>Maximum call length</label><select name="maxCall">${opts({ 300: '5 minutes', 600: '10 minutes', 900: '15 minutes', 1800: '30 minutes' }, String(w.maxCall || 600))}</select></div>
+      <details class="sec"><summary>Call settings <small>Call length and free minutes</small></summary><div class="in">
+        <p style="margin:0">Each call can last up to <b>${Math.round((CFG?.callMaxMinutes || 5))} minutes</b> on the free trial.</p>
+        <p class="muted" style="font-size:14px;margin:6px 0 0">Free trial: <b>${mins(ME.usage?.remainingSeconds || 0)}</b> of ${mins(ME.usage?.allowanceSeconds || 0)} minutes left${ME.usage?.openCalls ? ` · ${ME.usage.openCalls} call(s) in progress` : ''}. Longer calls come with a paid plan.</p>
       </div></details>
 
       <details class="sec"><summary>Functions <small>What ${esc(w.agentName)} can do during a call</small></summary><div class="in">
@@ -254,9 +274,11 @@ const TABS = {
 
     <aside class="test"><div class="card" style="padding:18px">
       <div class="tabs"><button type="button" data-t="voice" class="on">🎙️ Voice test</button><button type="button" data-t="chat">💬 Chat test</button></div>
-      <div id="t-voice">${ME.voiceEnabled && w.agentId
-        ? `<p class="muted" style="font-size:14px;margin-top:0">Start a call and speak like a caller would.</p><div id="call-here"></div>`
-        : `<div class="talk-box"><div class="orb" style="filter:grayscale(1)"></div><h3>Voice is not on yet</h3><p class="muted">${ME.voiceEnabled ? 'Your agent is being created. Refresh in a few seconds.' : 'The Leanova admin needs to add the ElevenLabs API key.'}</p></div>`}</div>
+      <div id="t-voice">${w.voiceReady
+        ? `<p class="muted" style="font-size:14px;margin-top:0">Start a call and speak like a caller would.</p><div id="call-here"></div><p class="muted" style="font-size:13px;margin:10px 0 0">Free trial: <b>${mins(ME.usage?.remainingSeconds || 0)}</b> of ${mins(ME.usage?.allowanceSeconds || 0)} minutes left</p>`
+        : w.status === 'voice-failed'
+        ? `<div class="talk-box"><div class="orb" style="filter:grayscale(1)"></div><h3>Your voice agent could not be created</h3><p class="muted">Your settings are saved. Nothing is live yet.</p><button type="button" class="btn btn-dark retry-voice">Try again</button></div>`
+        : `<div class="talk-box"><div class="orb" style="filter:grayscale(1)"></div><h3>Voice is not on yet</h3><p class="muted">${ME.voiceEnabled ? 'Your agent is being created. This page updates by itself.' : 'The Leanova admin needs to add the ElevenLabs API key.'}</p></div>`}</div>
       <div id="t-chat" hidden><div class="mini-chat"><div class="chat-log" id="tlog"></div>
         <form class="chat-in" id="task" style="padding:10px 0 0"><input id="tq" placeholder="Type like a caller…" autocomplete="off"><button class="btn btn-dark btn-sm">Send</button></form></div></div>
     </div></aside></div>`;
@@ -291,7 +313,8 @@ const TABS = {
       <div class="card" style="margin-bottom:18px"><h3>Public link</h3><p class="muted">Send this link to anyone. It opens a page where they can talk to ${esc(w.agentName)}.</p>
         <div style="display:flex;gap:10px"><input readonly value="${link}" id="plink"><button class="btn btn-dark btn-sm" id="copy">Copy</button></div></div>
       <div class="card" style="margin-bottom:18px"><h3>Add to your website</h3><p class="muted">Paste this code before the &lt;/body&gt; tag of your website.</p>
-        <code class="box">${w.agentId ? esc(`<script src="${location.origin}/leanova-call.js" data-agent="${w.agentId}" data-name="${w.agentName}" async><\/script>`) : 'Available once voice is switched on.'}</code></div>
+        <code class="box">${w.voiceReady ? esc(`<script src="${location.origin}/leanova-call.js" data-workspace="${w.id}" data-name="${w.agentName}" async><\/script>`) : 'Available once your voice agent is ready.'}</code>
+        ${w.website ? `<p class="muted" style="font-size:13px;margin-top:8px">Calls are only accepted from ${esc(w.website)} and this Leanova page.</p>` : ''}</div>
       <div class="card"><h3>🔒 Phone number</h3><p class="muted" style="margin:0">Connect a real phone number so the agent answers calls. Available on the Growth plan. <a href="/demo">Talk to us</a>.</p></div>`;
   },
 };
@@ -303,7 +326,7 @@ function quickQs() {
 
 // ---------- asking the agent (AI chat, with quick answers as backup) ----------
 async function askAgent(q) {
-  if (ME.voiceEnabled && ME.workspace.agentId && ME.workspace.status === 'ready') {
+  if (ME.workspace.voiceReady) {
     try { const t = await aiAsk(q); mark('asked'); return { t }; } catch (e) { console.warn('AI chat unavailable, using quick answers:', e); }
   }
   try { const a = await api('/api/ask', { method: 'POST', body: JSON.stringify({ question: q }) }); mark('asked'); return { t: a.answer, src: a.sources }; }
@@ -331,6 +354,11 @@ function bind() {
   if (TAB === 'agent') bindAgent();
   if (TAB === 'knowledge') bindKnowledge();
   if (TAB === 'calls') loadCalls();
+  document.querySelectorAll('.retry-voice').forEach(b => (b.onclick = async () => {
+    b.disabled = true;
+    try { await api('/api/workspace/retry-voice', { method: 'POST' }); ME.workspace.status = 'creating-agent'; show(); poll(); }
+    catch (e) { alert(e.message); b.disabled = false; }
+  }));
   if (TAB === 'share') $('#copy').onclick = () => { navigator.clipboard.writeText($('#plink').value); $('#copy').textContent = 'Copied!'; mark('share'); };
 }
 
@@ -342,9 +370,9 @@ function drawFields() {
 }
 function bindAgent() {
   const w = ME.workspace, form = $('#agent-form');
-  if (ME.voiceEnabled && w.agentId) {
-    const el = LeanovaCall.mount({ agentId: w.agentId, name: w.agentName, inline: $('#call-here') });
-    el.addEventListener('lnc:start', () => mark('talk'));
+  if (w.voiceReady) {
+    WIDGET = LeanovaCall.mount({ workspaceId: w.id, name: w.agentName, inline: $('#call-here') });
+    WIDGET.addEventListener('lnc:start', () => mark('talk'));
   }
   document.querySelectorAll('.test .tabs button').forEach(b => (b.onclick = () => {
     document.querySelectorAll('.test .tabs button').forEach(x => x.classList.toggle('on', x === b));
@@ -379,11 +407,12 @@ async function save(body, okText) {
   try {
     const r = await api('/api/workspace/agent', { method: 'PATCH', body: JSON.stringify(body) });
     ME.workspace = r.workspace; mark('custom');
-    if (TC) { TC.endSession().catch(() => {}); TC = null; } // next chat uses the new settings
+    endTextChat(); // next chat uses the new settings
     TCHAT = []; show();
     const m2 = $('#amsg'); m2.className = 'form-msg ok'; m2.textContent = okText; m2.scrollIntoView({ block: 'center' });
     return true;
   } catch (err) {
+    if (err.workspace) ME.workspace = err.workspace;
     if (err.field === 'collect') { $('#collect-err').textContent = err.message; $('#collect-err').closest('details').open = true; }
     else if (err.field && form.querySelector(`[name="${err.field}"]`)) { const d = form.querySelector(`[name="${err.field}"]`).closest('details'); if (d) d.open = true; fieldError(form, err.field, err.message); }
     else { m.className = 'form-msg err'; m.textContent = err.message; m.scrollIntoView({ block: 'center' }); }
@@ -472,26 +501,41 @@ function bindKnowledge() {
     const r = await api('/api/workspace/knowledge/' + encodeURIComponent(b.dataset.del), { method: 'DELETE' }); ME.workspace = r.workspace; show();
   }));
   const rb = $('#rebuild');
-  if (rb) rb.onclick = async () => { await api('/api/workspace/rebuild', { method: 'POST' }); ME.workspace.status = 'reading'; show(); poll(); };
+  if (rb) rb.onclick = async () => {
+    try { await api('/api/workspace/rebuild', { method: 'POST' }); ME.workspace.status = 'reading'; show(); poll(); }
+    catch (e) { alert(e.message); }
+  };
 }
 
 // ---------- AI text chat with the same ElevenLabs agent (no microphone needed) ----------
-let TC = null, TC_AGENT = null, waiters = [], greeted = false;
+let TC = null, TC_AGENT = null, TC_SESSION = null, waiters = [], greeted = false, WIDGET = null;
+function endTextChat(beacon) {
+  const c = TC; TC = null; TC_AGENT = null;
+  if (c) c.endSession().catch(() => {});
+  if (TC_SESSION) {
+    const body = JSON.stringify({ sessionId: TC_SESSION }); TC_SESSION = null;
+    if (beacon && navigator.sendBeacon) navigator.sendBeacon('/api/call/end', new Blob([body], { type: 'text/plain' }));
+    else fetch('/api/call/end', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body }).catch(() => {});
+  }
+  waiters.splice(0).forEach(w => w(null));
+}
 async function aiConv() {
   const agentId = ME.workspace.agentId;
   if (TC && TC_AGENT === agentId) return TC;
-  if (TC) { try { await TC.endSession(); } catch {} TC = null; }
-  const { Conversation } = await import('https://cdn.jsdelivr.net/npm/@elevenlabs/client/+esm');
+  endTextChat();
+  const ok = await api('/api/call/start', { method: 'POST', body: JSON.stringify({ workspaceId: ME.workspace.id, kind: 'text' }) });
+  TC_SESSION = ok.sessionId;
+  const { Conversation } = await import('https://cdn.jsdelivr.net/npm/@elevenlabs/client@1.39.2/+esm');
   let gotGreeting; const greeting = new Promise(r => (gotGreeting = r));
   greeted = ME.workspace.speaksFirst === false;
   TC = await Conversation.startSession({
-    agentId, textOnly: true,
+    signedUrl: ok.signedUrl, textOnly: true,
     onMessage: m => {
       if (!m || m.source === 'user' || !m.message) return;
       if (!greeted) { greeted = true; gotGreeting(); return; } // skip the phone greeting
       const w = waiters.shift(); if (w) w(m.message);
     },
-    onDisconnect: () => { TC = null; waiters.splice(0).forEach(w => w(null)); },
+    onDisconnect: () => { if (TC) endTextChat(); },
     onError: e => console.warn('chat error', e),
   });
   TC_AGENT = agentId;
@@ -524,7 +568,9 @@ async function loadCalls() {
 }
 async function openCall(id) {
   const tx = $('#tx'); tx.innerHTML = '<p class="muted">Loading transcript…</p>';
-  const c = await api('/api/conversations/' + encodeURIComponent(id));
+  let c;
+  try { c = await api('/api/conversations/' + encodeURIComponent(id)); }
+  catch (e) { tx.innerHTML = `<p class="form-msg err" style="display:block">${esc(e.message)}</p>`; return; }
   const sum = c.analysis?.transcript_summary;
   const data = Object.entries(c.analysis?.data_collection_results || {}).filter(([, v]) => v && v.value !== null && v.value !== undefined && v.value !== '');
   tx.innerHTML = `<div style="margin-top:20px">${sum ? `<div class="note" style="background:var(--brand-l);border-color:#99F6E4;color:var(--brand-d)"><b>Summary:</b> ${esc(sum)}</div>` : ''}
@@ -533,27 +579,35 @@ async function openCall(id) {
 }
 
 function show() {
-  TAB = (location.hash || '#home').slice(1); if (!TABS[TAB]) TAB = 'home';
+  // release the call widget (microphone and session) before the tab is replaced
+  if (WIDGET) { WIDGET.destroy(); WIDGET = null; }
+  const next = (location.hash || '#home').slice(1);
+  if (!['home', 'agent'].includes(next) && TC) endTextChat();
+  TAB = TABS[next] ? next : 'home';
   document.querySelectorAll('.menu a').forEach(a => a.classList.toggle('on', a.dataset.tab === TAB));
   $('#main').innerHTML = TABS[TAB](); bind();
 }
 let polling = false;
 async function poll() {
   if (polling) return; polling = true;
-  while (['reading', 'creating-agent'].includes(ME.workspace.status)) {
-    await new Promise(r => setTimeout(r, 2500));
-    const before = ME.workspace.pages.length;
-    await load();
-    if (ME.workspace.pages.length !== before || !['reading', 'creating-agent'].includes(ME.workspace.status)) {
-      if (TAB === 'home' && CHAT.length === 1) CHAT = [];
-      if (TAB !== 'agent') show();
+  let waitMs = 2500;
+  try {
+    while (BUSY.includes(ME.workspace.status)) {
+      await new Promise(r => setTimeout(r, waitMs));
+      const before = ME.workspace.pages.length;
+      try { await load(); waitMs = 2500; } catch (e) { waitMs = Math.min(waitMs * 2, 20000); continue; } // offline: keep trying, more slowly
+      if (ME.workspace.pages.length !== before || !BUSY.includes(ME.workspace.status)) {
+        if (TAB === 'home' && CHAT.length === 1) CHAT = [];
+        if (TAB !== 'agent' || !BUSY.includes(ME.workspace.status)) show(); // the agent page is redrawn only once the agent is ready
+      }
     }
-  }
-  polling = false;
+  } finally { polling = false; }
 }
+window.addEventListener('pagehide', () => endTextChat(true));
 window.addEventListener('hashchange', show);
 $('#logout').onclick = async e => { e.preventDefault(); await api('/api/logout', { method: 'POST' }); location.href = '/'; };
-Promise.all([fetch('/api/config').then(r => r.json()), load()]).then(([c]) => { CFG = c; show(); poll(); });
+Promise.all([fetch('/api/config').then(r => r.json()), load()]).then(([c]) => { CFG = c; show(); poll(); })
+  .catch(e => { if (!['login', 'setup'].includes(e.message)) $('#main').innerHTML = '<p class="form-msg err" style="display:block">Could not load your workspace. Please refresh.</p>'; });
 </script>
 </body>
 </html>

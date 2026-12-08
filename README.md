@@ -19,8 +19,35 @@
 - `/app`: workspace (Assistant, Your agent, Knowledge, Conversations, Share & embed)
 - `/talk/<id>`: public page where anyone can talk to a company's agent
 
-## Before going live (not done yet)
-- Move data from data/db.json to a real database (e.g. Supabase)
-- Send an email to Leanova on each demo request
-- Host it (e.g. Render / Railway / Azure) with HTTPS and a domain
-- Limit free-trial minutes in ElevenLabs so trials don't run up the bill
+## Tests
+`npm test` runs the server against a local fixture website and a local mock of ElevenLabs (no real calls, no cost).
+It covers website-reader address checks, duplicate sign-ups, honest agent status, transcript ownership,
+call limits and settlement, restart persistence, account isolation and rate limits.
+
+## How calls are limited
+- The ElevenLabs agent only accepts calls with a signed URL (`enable_auth`), so every call goes through `POST /api/call/start`.
+- Before handing out a signed URL the server checks: the agent is ready, the request comes from this site or the business's own website,
+  the free-trial allowance (`TRIAL_SECONDS`), calls per workspace (`CALLS_PER_WORKSPACE`) and across the service (`MAX_CONCURRENT_CALLS`).
+- Each admitted call reserves up to `CALL_MAX_SECONDS`. The provider ends calls at that length, and the widget ends them earlier if less time is left.
+- After the call the server settles the actual duration from ElevenLabs' own record, exactly once. Until then the full reservation counts.
+- Embed code from before this change (`data-agent=...`) keeps working through the same checks.
+
+## Workspace status
+`ready` (shown as "Agent ready") means the voice agent was created and confirmed. Other states:
+`knowledge-ready` (no ElevenLabs key), `voice-failed` (with a "Try again" button), `error` (website could not be read).
+
+## Sign in with Google, Microsoft or Apple
+Each button appears on the login and sign-up pages once its values are set (see `.env.example`), and Apple needs an Apple
+Developer account. Register `<PUBLIC_URL>/auth/<google|microsoft|apple>/callback` as the return link with each provider.
+- A new person who signs in with a button adds their company and website, with no password.
+- A sign-in is never joined to an existing account by email alone. An owner with a password logs in first, then uses
+  "Connect Google / Microsoft / Apple sign-in" in the dashboard.
+- Apple returns to the app with a form POST, so the site must be on HTTPS.
+
+## Before going live (still to do)
+- Check the ElevenLabs workspace: agent authentication works with the pinned SDK, real call durations, and account-level spending limits.
+- Run real calls (microphone, interruptions, end and reload) in Chrome, Safari and on a phone.
+- Run the tests against Postgres and test a restore.
+- Move off Render's free plan (the service sleeps and the free database expires).
+- Email verification and password reset, demo-request notifications, privacy notice and data deletion.
+- Booking, transfer and CRM actions do not exist yet: the agent only takes requests.

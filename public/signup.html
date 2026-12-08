@@ -41,9 +41,10 @@
         <h2 style="font-size:28px">Create your account</h2>
         <p class="muted">Already have an account? <a href="/login">Log in</a></p>
         <div class="form-msg" id="msg1"></div>
-        <div class="field"><label>Your name <span class="req">*</span></label><input name="name" required autocomplete="name"></div>
-        <div class="field"><label>Email <span class="req">*</span></label><input name="email" type="email" required autocomplete="email"></div>
-        <div class="field"><label>Password <span class="req">*</span></label><input name="password" type="password" minlength="8" required autocomplete="new-password" placeholder="At least 8 characters, with a letter and a number"></div>
+        <div id="sso" style="display:none"></div>
+        <div class="field"><label for="s-name">Your name <span class="req">*</span></label><input id="s-name" name="name" required autocomplete="name"></div>
+        <div class="field" id="f-email"><label for="s-email">Email <span class="req">*</span></label><input id="s-email" name="email" type="email" required autocomplete="email"></div>
+        <div class="field" id="f-pw"><label for="s-pw">Password <span class="req">*</span></label><input id="s-pw" name="password" type="password" minlength="8" required autocomplete="new-password" placeholder="At least 8 characters, with a letter and a number"></div>
         <button class="btn btn-dark" style="width:100%">Continue →</button>
         <p class="powered" style="margin-top:14px;text-align:center">Powered by <b>Leanova</b></p>
       </form>
@@ -72,9 +73,17 @@
     restaurant: 'We are a family restaurant serving South Indian and North Indian food, veg and non-veg. Open every day 11:30 AM to 11 PM. Address: Road No. 12, Banjara Hills, Hyderabad. Phone: +91 98765 43210. Table booking for up to 40 guests, party hall available. Takeaway and home delivery within 5 km. Parking available.',
     'salon-spa': 'Unisex salon offering haircuts (₹300+), hair colour, facials, bridal makeup and spa. Open Tuesday to Sunday, 10 AM to 8 PM, closed Monday. Address: ... Phone: ...',
   };
-  let CFG = null;
-  fetch('/api/config').then(r => r.json()).then(c => {
+  let CFG = null, PENDING = {};
+  fetch('/api/config').then(r => r.json()).then(async c => {
     CFG = c;
+    // signed in with Google / Microsoft / Apple: no password needed, the email comes from the provider
+    PENDING = await fetch('/api/signup/pending').then(r => r.json()).catch(() => ({}));
+    if (PENDING.email) {
+      $('#f-pw').remove();
+      const em = $('#s-email'); em.value = PENDING.email; em.readOnly = true;
+      if (PENDING.name) $('#s-name').value = PENDING.name;
+      $('#f1 .muted').textContent = 'Signed in with ' + PENDING.label + '. Add your business to finish.';
+    } else signInButtons($('#sso'), c.signIn, 'Sign up');
     const pick = params.get('industry') || '';
     $('#types').innerHTML = Object.entries(c.industries).map(([k, v]) => `<label class="type"><input type="radio" name="industry" value="${k}" ${k === pick ? 'checked' : ''}><span>${v.icon}</span>${esc(v.label)}</label>`).join('');
     $('#types').onchange = () => { fieldError($('#f2'), 'industryCheck', ''); setExample(); };
@@ -107,7 +116,7 @@
     if (!ok) return;
     const msg = $('#msg2'), btn = $('#btn');
     msg.className = 'form-msg'; btn.disabled = true; btn.textContent = 'Checking your details…';
-    const body = { ...Object.fromEntries(new FormData($('#f1'))), company: f.company.value, industry: ind, noWebsite: no, website: no ? '' : web.value, about: no ? $('#about').value : '' };
+    const body = { ...Object.fromEntries(new FormData($('#f1'))), company: f.company.value, industry: ind, askGoal: true, noWebsite: no, website: no ? '' : web.value, about: no ? $('#about').value : '' };
     try {
       await postJSON('/api/signup', body);
       location.href = '/setup';

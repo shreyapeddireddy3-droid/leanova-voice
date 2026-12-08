@@ -68,7 +68,7 @@ function worker(list) {
 
 async function start() {
   W = await me();
-  if (W.status === 'ready' && W.goal) return (location.href = '/app');
+  if (W.goal && ['ready', 'knowledge-ready', 'voice-failed'].includes(W.status)) return (location.href = '/app');
   add(esc(W.website || 'My business description'), 'me');
   if (['reading'].includes(W.status)) {
     const w = worker(W.website ? ['Opening your website', 'Reading your pages', 'Finding timings, phone, email and address', 'Understanding your services'] : ['Reading your description', 'Finding timings, phone, email and address', 'Understanding your services']);
