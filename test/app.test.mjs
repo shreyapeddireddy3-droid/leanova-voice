@@ -242,7 +242,8 @@ test('agents made before the fixes are updated to require server-approved calls 
   // make it look like an agent from the old version: no auth, no call cap, no version mark
   const file = path.join(TMP, 'db.json');
   const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-  delete data.workspaces.find(w => w.id === me.workspace.id).agentConfigVersion;
+  const old = data.workspaces.find(w => w.id === me.workspace.id);
+  delete old.agentConfigVersion; delete old.goal; delete old.collect; // made before version marks and use cases existed
   fs.writeFileSync(file, JSON.stringify(data));
   const agent = xiState.agents.get(me.workspace.agentId);
   agent.platform_settings = {}; agent.conversation_config = {};
@@ -250,6 +251,7 @@ test('agents made before the fixes are updated to require server-approved calls 
   assert.ok(await until(() => agent.platform_settings?.auth?.enable_auth === true, 8000), 'the old agent now needs signed calls');
   assert.equal(agent.conversation_config.conversation.max_duration_seconds, 40);
   assert.ok(await until(async () => JSON.parse(fs.readFileSync(file, 'utf8')).workspaces.find(w => w.id === me.workspace.id).agentConfigVersion === 1, 5000));
+  assert.ok(JSON.parse(fs.readFileSync(file, 'utf8')).workspaces.find(w => w.id === me.workspace.id).goal, 'a default use case was given');
   assert.equal((await req('/api/me', { cookie: r.cookie })).data.workspace.status, 'ready');
 });
 
