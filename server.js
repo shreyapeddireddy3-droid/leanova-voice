@@ -94,7 +94,9 @@ function limited(key, max, windowMs) {
   return false;
 }
 setInterval(() => { const cut = Date.now() - 3600e3; for (const [k, v] of hits) if (!v.some(t => t > cut)) hits.delete(k); }, 600e3).unref();
-const ip = req => req.ip || req.socket.remoteAddress || '';
+// Azure App Service forwards the client address with its port ("1.2.3.4:5678" or "[2001:db8::1]:5678"):
+// drop the port, or every new connection would look like a new visitor to the rate limits
+const ip = req => String(req.ip || req.socket.remoteAddress || '').replace(/^\[([^\]]+)\]:\d+$/, '$1').replace(/^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/, '$1');
 const NO_LIMITS = TEST && env.LV_TEST_NO_RATE_LIMIT === '1';
 const rate = (name, max, windowMs) => (req, res, next) =>
   NO_LIMITS ? next() : limited(`${name}:${ip(req)}`, max, windowMs) ? res.status(429).json({ error: 'Too many attempts. Please wait a few minutes and try again.' }) : next();
@@ -548,7 +550,7 @@ const voiceReady = ws => !!(XI_KEY && ws.status === 'ready' && ws.agentId);
 
 // ---------- app ----------
 const app = express();
-if (PROD || env.TRUST_PROXY) app.set('trust proxy', 1); // Render and most hosts sit behind one proxy
+if (PROD || env.TRUST_PROXY) app.set('trust proxy', 1); // Azure App Service (and most hosts) sit behind one proxy
 app.disable('x-powered-by');
 app.use((req, res, next) => {
   if (PROD) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
