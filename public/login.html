@@ -14,14 +14,18 @@
     <h2 style="font-size:26px;text-align:center">Welcome back</h2>
     <p class="muted" style="text-align:center">Log in to your Leanova workspace</p>
     <div class="form-msg" id="msg"></div>
-    <div class="field"><label>Email</label><input name="email" type="email" required autocomplete="email"></div>
-    <div class="field"><label>Password</label><input name="password" type="password" required autocomplete="current-password"></div>
+    <div id="sso" style="display:none"></div>
+    <div class="field"><label for="l-email">Email</label><input id="l-email" name="email" type="email" required autocomplete="email"></div>
+    <div class="field"><label for="l-pw">Password</label><input id="l-pw" name="password" type="password" required autocomplete="current-password"></div>
     <button class="btn btn-dark" style="width:100%" id="btn">Log in</button>
     <p class="muted" style="text-align:center;margin-top:16px">New here? <a href="/signup">Try for free</a></p>
     <p class="powered" style="text-align:center">Powered by <b>Leanova</b></p>
   </form>
 </div>
 <script>
+  const err = new URLSearchParams(location.search).get('error');
+  if (err) { const m = document.getElementById('msg'); m.className = 'form-msg err'; m.textContent = err; }
+  fetch('/api/config').then(r => r.json()).then(c => signInButtons(document.getElementById('sso'), c.signIn, 'Sign in')).catch(() => {});
   document.getElementById('f').onsubmit = async e => {
     e.preventDefault();
     const msg = document.getElementById('msg'), btn = document.getElementById('btn');

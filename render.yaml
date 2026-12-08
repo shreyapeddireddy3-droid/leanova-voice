@@ -9,6 +9,10 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: SESSION_SECRET
+        generateValue: true
       - key: ELEVENLABS_API_KEY
         sync: false
       - key: DATABASE_URL

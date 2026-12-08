@@ -25,12 +25,13 @@
       <h2 style="font-size:28px">Create your free workspace</h2>
       <p class="muted">Already have an account? <a href="/login">Log in</a></p>
       <div class="form-msg" id="msg"></div>
-      <div class="field"><label>Your name <span class="req">*</span></label><input name="name" required autocomplete="name"></div>
-      <div class="field"><label>Work email <span class="req">*</span></label><input name="email" type="email" required autocomplete="email"></div>
-      <div class="field"><label>Password <span class="req">*</span></label><input name="password" type="password" minlength="8" required autocomplete="new-password" placeholder="At least 8 characters"></div>
-      <div class="field"><label>Company name <span class="req">*</span></label><input name="company" required autocomplete="organization"></div>
-      <div class="field"><label>Company website <span class="req">*</span></label><input name="website" required placeholder="www.yourcompany.com"></div>
-      <div class="field"><label>Industry <span class="req">*</span></label><select name="industry" id="ind"></select></div>
+      <div id="sso" style="display:none"></div>
+      <div class="field"><label for="s-name">Your name <span class="req">*</span></label><input id="s-name" name="name" required autocomplete="name"></div>
+      <div class="field" id="f-email"><label for="s-email">Work email <span class="req">*</span></label><input id="s-email" name="email" type="email" required autocomplete="email"></div>
+      <div class="field" id="f-pw"><label for="s-pw">Password <span class="req">*</span></label><input id="s-pw" name="password" type="password" minlength="8" required autocomplete="new-password" placeholder="At least 8 characters"></div>
+      <div class="field"><label for="s-company">Company name <span class="req">*</span></label><input id="s-company" name="company" required autocomplete="organization"></div>
+      <div class="field"><label for="s-site">Company website <span class="req">*</span></label><input id="s-site" name="website" required placeholder="www.yourcompany.com"></div>
+      <div class="field"><label for="ind">Industry <span class="req">*</span></label><select name="industry" id="ind"></select></div>
       <button class="btn btn-dark" style="width:100%" id="btn">Create my AI receptionist →</button>
       <p class="powered" style="margin-top:14px;text-align:center">Powered by <b>Leanova</b></p>
     </form>
@@ -42,6 +43,15 @@
   const sc = () => { const k = document.getElementById('ind').value; document.getElementById('scene').innerHTML = domainScene(DOMAINS.find(d => d.key === k)); };
   document.getElementById('ind').onchange = sc; sc();
   liveCheck(document.getElementById('f'));
+  // signed in with a provider: no password needed, email comes from the provider
+  fetch('/api/signup/pending').then(r => r.json()).then(p => {
+    if (p.email) {
+      document.getElementById('f-pw').remove();
+      const e = document.getElementById('s-email'); e.value = p.email; e.readOnly = true;
+      if (p.name) document.getElementById('s-name').value = p.name;
+      document.querySelector('#f .muted').textContent = 'Signed in with ' + p.label + '. Add your company to finish.';
+    } else return fetch('/api/config').then(r => r.json()).then(c => signInButtons(document.getElementById('sso'), c.signIn, 'Sign up'));
+  }).catch(() => {});
   document.getElementById('f').onsubmit = async e => {
     e.preventDefault();
     const msg = document.getElementById('msg'), btn = document.getElementById('btn');

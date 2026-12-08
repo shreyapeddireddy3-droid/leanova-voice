@@ -26,14 +26,14 @@
     if (!w.company) { document.getElementById('t').textContent = 'Agent not found'; return; }
     document.title = `Talk to ${w.company}`;
     document.getElementById('t').textContent = `Talk to ${w.company}`;
-    document.getElementById('s').innerHTML = w.agentId
+    document.getElementById('s').innerHTML = w.available
       ? `Hi, I'm <b>${esc(w.agentName)}</b>, the AI receptionist. Start a call and ask me anything.`
       : 'This agent is not live yet. Please check back soon.';
-    if (w.agentId) {
+    if (w.available) {
       document.querySelector('.orb').remove();
-      LeanovaCall.mount({ agentId: w.agentId, name: w.agentName, inline: document.getElementById('call') });
+      LeanovaCall.mount({ workspaceId: wid, name: w.agentName, inline: document.getElementById('call') });
     }
-  });
+  }).catch(() => { document.getElementById('t').textContent = 'Could not load this page. Please refresh.'; });
 </script>
 </body>
 </html>
