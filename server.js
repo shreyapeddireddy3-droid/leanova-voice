@@ -144,6 +144,20 @@ async function checkEmail(email) {
   try { await withTimeout(dns.resolve4(domain), 4000); return null; } catch {}
   return `The email domain "${domain}" doesn't exist. Please check your email address.`;
 }
+const NAME_RE = /^[\p{L}][\p{L} .'-]{1,59}$/u;
+const PHONE_RE = /^\+?[\d\s()-]{7,20}$/;
+function passwordError(pw) {
+  if (pw.length < 8) return 'Password must be at least 8 characters.';
+  if (!/[a-z]/i.test(pw) || !/\d/.test(pw)) return 'Password must have at least one letter and one number.';
+  return null;
+}
+function phoneError(p) {
+  const v = String(p || '').trim();
+  if (!v) return null;
+  const digits = v.replace(/\D/g, '');
+  if (!PHONE_RE.test(v) || digits.length < 10 || digits.length > 13) return 'Please enter a valid phone number (10 digits, with country code if outside India).';
+  return null;
+}
 // checks the website address is real, public and actually opens
 async function checkWebsite(raw) {
   const v = String(raw || '').trim();
@@ -285,7 +299,18 @@ function contactLine(d, company) {
 function answerFromSite(ws, question) {
   const q = question.toLowerCase(), d = details(ws), co = ws.company;
   const src = d.contactPage ? [{ url: d.contactPage, title: 'Contact' }] : [];
-  if (/^\s*(hi|hello|hey|good (morning|afternoon|evening)|namaste)\b/.test(q))
+  // small talk
+  if (/how (are|r) (you|u)|how('s| is) it going|how do you do|what'?s up|how are things/.test(q))
+    return { answer: `I'm doing great, thank you for asking! 😊 How can I help you with ${co} today?`, sources: [] };
+  if (/^\s*(thanks|thank you|thank u|thx|ty)\b/.test(q))
+    return { answer: `You're welcome! Is there anything else I can help you with?`, sources: [] };
+  if (/^\s*(bye|goodbye|see you|that'?s all|nothing else)\b/.test(q))
+    return { answer: `Thank you for contacting ${co}. Have a great day!`, sources: [] };
+  if (/^\s*(ok|okay|cool|fine|great|nice|good|alright|sure)\W*$/.test(q))
+    return { answer: `Great! Let me know if you have any other questions.`, sources: [] };
+  if (/who are you|your name|are you (a )?(bot|robot|human|real|ai)|what are you/.test(q))
+    return { answer: `I'm ${ws.agentName || 'Ava'}, the AI assistant for ${co}${/leanova/i.test(co) ? '' : ', powered by Leanova'}. I can answer questions about our services, timings, location and contact details, or take a message for the team.`, sources: [] };
+  if (/^\s*(hi|hello|hey|hii+|good (morning|afternoon|evening)|namaste|vanakkam)\b/.test(q))
     return { answer: `Hello! Welcome to ${co}. How can I help you today? You can ask about our services, timings, location or how to contact us.`, sources: [] };
   if (/timing|hours|open|close|working|time|available|holiday|sunday|saturday|weekend/.test(q))
     return { answer: `${co} is open ${d.hours}.${d.hoursIsDefault ? ' Timings may vary on some days, so please call ahead to confirm.' : ''} ${contactLine(d, co)}`, sources: [] };
@@ -353,6 +378,7 @@ function buildPrompt(ws) {
   • Location: give the address below; if there is none, offer the contact details instead.
   • Prices: quote any prices from the website; otherwise explain that pricing depends on requirements and offer to have the team send a quote.
   • Services: summarise the main services from the website in a short list.
+- Small talk ("how are you", "thank you", "bye", "who are you"): reply naturally in one short friendly sentence (e.g. "I'm doing well, thanks for asking!"), then offer to help. If asked whether you are a bot, say you are an AI assistant for ${ws.company}.
 - If a question is not covered, say you don't have that detail and offer to take a message so the team can call back.
 - When taking a message or booking request, collect: full name, phone number, email (optional) and the reason. Repeat the details back to confirm.
 - ${ind.urgent}
@@ -471,10 +497,11 @@ app.post('/api/check', rate('check', 30, 60e3), wrap(async (req, res) => {
 app.post('/api/demo', rate('demo', 5, 3600e3), wrap(async (req, res) => {
   const b = req.body || {};
   const need = ['firstName', 'lastName', 'email', 'company'];
-  for (const k of need) if (!String(b[k] || '').trim()) return res.status(400).json({ error: 'Please fill in all required fields.' });
+  for (const k of need) if (!String(b[k] || '').trim()) return res.status(400).json({ error: 'This field is required.', field: k });
+  for (const k of ['firstName', 'lastName']) if (!NAME_RE.test(String(b[k]).trim())) return res.status(400).json({ error: 'Please use letters only.', field: k });
   const emailErr = await checkEmail(String(b.email).trim().toLowerCase());
   if (emailErr) return res.status(400).json({ error: emailErr, field: 'email' });
-  if (b.phone && !/^\+?[\d\s()-]{7,20}$/.test(String(b.phone).trim())) return res.status(400).json({ error: 'Please enter a valid phone number.', field: 'phone' });
+  if (phoneError(b.phone)) return res.status(400).json({ error: phoneError(b.phone), field: 'phone' });
   if (b.website && String(b.website).trim()) { const w = await checkWebsite(b.website); if (w.error) return res.status(400).json({ error: w.error, field: 'website' }); }
   const pick = ['firstName', 'lastName', 'email', 'phone', 'company', 'website', 'industry', 'teamSize', 'callVolume', 'message'];
   const lead = { id: id(), created: new Date().toISOString(), ...Object.fromEntries(pick.map(k => [k, String(b[k] || '').slice(0, 2000)])) };
@@ -491,10 +518,11 @@ app.post('/api/signup', rate('signup', 5, 3600e3), wrap(async (req, res) => {
   const name = String(b.name || '').trim(), email = pending?.email || String(b.email || '').trim().toLowerCase();
   const company = String(b.company || '').trim(), website = String(b.website || '').trim();
   if (!name || !company || !website) return res.status(400).json({ error: 'Please fill in all fields.' });
-  if (!/[a-z]{2,}/i.test(name)) return res.status(400).json({ error: 'Please enter your name.', field: 'name' });
+  if (!NAME_RE.test(name)) return res.status(400).json({ error: 'Please enter your full name (letters only).', field: 'name' });
   const emailErr = await checkEmail(email);
   if (emailErr) return res.status(400).json({ error: emailErr, field: 'email' });
-  if (!pending && String(b.password || '').length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.', field: 'password' });
+  if (!pending) { const pwErr = passwordError(String(b.password || '')); if (pwErr) return res.status(400).json({ error: pwErr, field: 'password' }); }
+  if (company.length < 2 || company.length > 80 || !/[a-z0-9]/i.test(company)) return res.status(400).json({ error: 'Please enter your company name.', field: 'company' });
   if (await store.findUserByEmail(email)) return res.status(400).json({ error: 'An account with this email already exists. Please log in.', field: 'email' });
   const site = await checkWebsite(website);
   if (site.error) return res.status(400).json({ error: site.error, field: 'website' });
@@ -614,9 +642,21 @@ app.post('/api/workspace/retry-voice', auth, (req, res) => {
 
 app.patch('/api/workspace/agent', auth, wrap(async (req, res) => {
   const b = req.body || {};
+  const bad = (field, error) => res.status(400).json({ error, field });
+  if (b.agentName !== undefined && !/^[\p{L}][\p{L} .'-]{1,29}$/u.test(String(b.agentName).trim())) return bad('agentName', 'Agent name should be 2–30 letters, like "Ava".');
+  if (b.firstMessage !== undefined) { const g = String(b.firstMessage).trim(); if (g.length < 10 || g.length > 300) return bad('firstMessage', 'Greeting should be between 10 and 300 characters.'); }
+  if (b.phone !== undefined && phoneError(b.phone)) return bad('phone', phoneError(b.phone));
+  if (b.email !== undefined && String(b.email).trim() && !emailOk(String(b.email).trim())) return bad('email', 'Please enter a valid email address, like hello@company.com.');
+  if (b.hours !== undefined && String(b.hours).length > 200) return bad('hours', 'Please keep opening hours short (under 200 characters).');
   let ws = await store.updateWorkspace(req.workspace.id, w => {
-    if (b.agentName !== undefined) w.agentName = String(b.agentName).slice(0, 40) || 'Ava';
-    if (b.firstMessage !== undefined) w.firstMessage = String(b.firstMessage).slice(0, 500);
+    if (b.agentName !== undefined) {
+      const oldName = w.agentName, newName = String(b.agentName).trim();
+      // keep the greeting in step with a renamed agent
+      if (b.firstMessage === undefined || String(b.firstMessage).trim() === w.firstMessage) b.firstMessage = w.firstMessage.split(oldName).join(newName);
+      else b.firstMessage = String(b.firstMessage).split(oldName).join(newName);
+      w.agentName = newName;
+    }
+    if (b.firstMessage !== undefined) w.firstMessage = String(b.firstMessage).trim().slice(0, 300);
     if (b.extraInstructions !== undefined) w.extraInstructions = String(b.extraInstructions).slice(0, 4000);
     if (b.industry && INDUSTRIES[b.industry]) w.industry = b.industry;
     w.details = w.details || {};

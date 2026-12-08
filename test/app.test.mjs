@@ -216,7 +216,8 @@ test('calls are admitted by the server and stop at the trial allowance and concu
 test('data survives a restart; logout ends the session', async () => {
   const r = await req('/api/signup', { method: 'POST', body: account() });
   await settled(r.cookie);
-  assert.equal((await req('/api/workspace/agent', { method: 'PATCH', cookie: r.cookie, body: { agentName: 'Restart Ava' } })).status, 200);
+  const patched = await req('/api/workspace/agent', { method: 'PATCH', cookie: r.cookie, body: { agentName: 'Restart Ava' } });
+  assert.equal(patched.status, 200, JSON.stringify(patched.data));
   await stopApp(); await startApp();
   const me = await req('/api/me', { cookie: r.cookie });
   assert.equal(me.data.workspace.agentName, 'Restart Ava');

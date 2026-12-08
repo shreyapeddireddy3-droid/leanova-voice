@@ -81,7 +81,7 @@ async function api(url, opts = {}) {
   const r = await fetch(url, { headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(30000), ...opts });
   if (r.status === 401) { location.href = '/login'; throw new Error('login'); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(j.error || 'Something went wrong'); e.workspace = j.workspace; throw e; }
+  if (!r.ok) { const e = new Error(j.error || 'Something went wrong'); e.field = j.field; e.workspace = j.workspace; throw e; }
   return j;
 }
 async function load() {
@@ -100,7 +100,7 @@ function steps() {
     { k: 'read', t: 'Read your website', done: w.pages.length > 0, tab: 'knowledge' },
     { k: 'asked', t: 'Ask a question', done: !!c.asked, tab: 'home' },
     { k: 'talk', t: 'Talk to your agent', done: !!c.talk, tab: 'agent' },
-    { k: 'custom', t: 'Customize the greeting', done: !!c.custom, tab: 'agent' },
+    { k: 'custom', t: 'Review your agent settings', done: !!c.custom, tab: 'agent' },
     { k: 'share', t: 'Share your agent', done: !!c.share, tab: 'share' },
     { k: 'phone', t: 'Add a phone number', lock: true },
   ];
@@ -166,16 +166,16 @@ const TABS = {
     return header('Your agent', `${esc(w.agentName)} · AI receptionist for ${esc(w.company)} · ${esc(w.industryLabel)}`) + `
       <div class="grid2"><div class="card">${voice}</div>
       <form class="card" id="agent-form"><h3>Agent settings</h3><div class="form-msg" id="amsg"></div>
-        <div class="field"><label>Agent name</label><input name="agentName" value="${esc(w.agentName)}"></div>
+        <div class="field"><label>Agent name</label><input name="agentName" required maxlength="30" value="${esc(w.agentName)}"></div>
         <div class="field"><label>Industry</label><select name="industry">${industryOptions(w.industry)}</select></div>
-        <div class="field"><label>Greeting (first thing the agent says)</label><textarea name="firstMessage">${esc(w.firstMessage)}</textarea></div>
+        <div class="field"><label>Greeting</label><small class="muted" style="display:block;margin:-2px 0 6px">The first thing your agent says when someone calls or chats. We wrote one for you. Change it only if you want to.</small><textarea name="firstMessage" required maxlength="300">${esc(w.firstMessage)}</textarea></div>
         <div class="field"><label>Extra instructions</label><textarea name="extraInstructions" placeholder="e.g. Always offer the 10% first-visit discount.">${esc(w.extraInstructions)}</textarea></div>
         <h3 style="margin-top:22px">Business details</h3>
         <p class="muted" style="font-size:14px;margin-top:-4px">Your agent uses these to answer the most common questions. We filled in what we found on your website. Check and correct them.</p>
         <div class="field"><label>Opening hours</label><input name="hours" value="${esc(w.details?.hours || w.facts?.hours || '')}" placeholder="${esc(w.defaultHours)}">
           ${!w.details?.hours && !w.facts?.hours ? '<small class="muted">Not found on your website, so the agent says the standard hours shown above. Type your real hours to change them.</small>' : ''}</div>
-        <div class="row2"><div class="field"><label>Phone</label><input name="phone" value="${esc(w.details?.phone || w.facts?.phones?.[0] || '')}" placeholder="+91 98765 43210"></div>
-          <div class="field"><label>Email</label><input name="email" value="${esc(w.details?.email || w.facts?.emails?.[0] || '')}" placeholder="hello@company.com"></div></div>
+        <div class="row2"><div class="field"><label>Phone</label><input name="phone" type="tel" value="${esc(w.details?.phone || w.facts?.phones?.[0] || '')}" placeholder="+91 98765 43210"></div>
+          <div class="field"><label>Email</label><input name="email" type="email" value="${esc(w.details?.email || w.facts?.emails?.[0] || '')}" placeholder="hello@company.com"></div></div>
         <div class="field"><label>Address</label><textarea name="address" style="min-height:70px" placeholder="Office address">${esc(w.details?.address || w.facts?.address || '')}</textarea></div>
         <button class="btn btn-dark" id="asave">Save changes</button></form></div>`;
   },
@@ -236,13 +236,18 @@ function bind() {
       WIDGET.addEventListener('lnc:start', () => mark('talk'));
     }
     $('#agent-form').onsubmit = async e => {
-      e.preventDefault(); const b = $('#asave'), m = $('#amsg'); b.disabled = true; b.textContent = 'Saving…';
+      e.preventDefault(); const b = $('#asave'), m = $('#amsg'); m.className = 'form-msg';
+      if (!validateForm(e.target)) return;
+      b.disabled = true; b.textContent = 'Saving…';
       try {
         const r = await api('/api/workspace/agent', { method: 'PATCH', body: JSON.stringify(Object.fromEntries(new FormData(e.target))) });
         ME.workspace = r.workspace; mark('custom');
         endTextChat(); // next chat uses the new settings
         m.className = 'form-msg ok'; m.textContent = 'Saved. Your agent now uses these settings.';
-      } catch (err) { m.className = 'form-msg err'; m.textContent = err.message; if (err.workspace) ME.workspace = err.workspace; }
+      } catch (err) {
+        if (err.workspace) ME.workspace = err.workspace;
+        if (err.field) fieldError(e.target, err.field, err.message); else { m.className = 'form-msg err'; m.textContent = err.message; }
+      }
       b.disabled = false; b.textContent = 'Save changes';
     };
   }
