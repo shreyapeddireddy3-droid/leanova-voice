@@ -76,7 +76,7 @@
   let CFG = null, PENDING = {};
   fetch('/api/config').then(r => r.json()).then(async c => {
     CFG = c;
-    // signed in with Google / Microsoft / Apple: no password needed, the email comes from the provider
+    // signed in with Microsoft: no password needed, the email comes from the provider
     PENDING = await fetch('/api/signup/pending').then(r => r.json()).catch(() => ({}));
     if (PENDING.email) {
       $('#f-pw').remove();
