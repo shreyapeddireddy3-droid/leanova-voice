@@ -1,0 +1,52 @@
+# Tests every push and pull request. On main, deploys to Azure App Service (Linux, Node 22).
+# Deploying starts once the repository has:
+#   - variable AZURE_WEBAPP_NAME             (Settings > Secrets and variables > Actions > Variables)
+#   - secret   AZURE_WEBAPP_PUBLISH_PROFILE  (App Service > Overview > Download publish profile; paste the whole file)
+# App settings (ELEVENLABS_API_KEY, SESSION_SECRET, sign-in values, ...) live in App Service > Environment variables,
+# never in this repository.
+name: Test and deploy to Azure
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: azure-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.AZURE_WEBAPP_NAME != ''
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # production packages only; the zip is run as-is (no build on the server)
+      - run: npm ci --omit=dev
+      - run: zip -qr app.zip . -x '.git/*' '.github/*' 'test/*' 'data/*' '.env' '.claude/*'
+      - uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+          package: app.zip

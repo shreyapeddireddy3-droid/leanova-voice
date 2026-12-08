@@ -1,9 +1,24 @@
 # Leanova Voice: AI receptionist platform (Powered by Leanova)
 
 ## Run it
-1. Install Node.js 20 or newer.
+1. Install Node.js 22 or newer.
 2. In this folder: `npm install`, then `npm start`.
 3. Open http://localhost:3000
+
+## Hosting: Azure App Service
+Leanova Voice runs on **Azure App Service** (Linux, Node 22). No other host is used.
+1. Azure portal > **Create a resource > Web App**: Publish **Code**, Runtime **Node 22 LTS**, Operating system **Linux**,
+   region close to customers, and an App Service plan (Basic B1 or higher keeps it awake; Free F1 sleeps and has a daily limit).
+2. Web App > **Settings > Environment variables**: add the values from `.env.example` (at least `NODE_ENV=production`,
+   `SESSION_SECRET` = a long random value, `ELEVENLABS_API_KEY`, `PUBLIC_URL` = the app's https address).
+   Data: either `DATABASE_URL` for **Azure Database for PostgreSQL** (with `PGSSL=true`), or `DB_FILE=/home/data/db.json`
+   (App Service keeps `/home`; one instance only).
+3. Web App > **Configuration > General settings**: Startup command `npm start`, **HTTPS only** on.
+   **Health check** path: `/api/config`.
+4. Web App > **Overview > Download publish profile**. In GitHub: Settings > Secrets and variables > Actions:
+   secret `AZURE_WEBAPP_PUBLISH_PROFILE` = the whole file, variable `AZURE_WEBAPP_NAME` = the Web App's name.
+5. Every push to `main` now runs the tests and, if they pass, deploys (`.github/workflows/azure-deploy.yml`).
+   Pull requests only run the tests.
 
 ## Turn on voice (ElevenLabs)
 1. In ElevenLabs, open **Developers → API Keys** and create a key with access to **Agents / Conversational AI**.
@@ -51,6 +66,6 @@ The same kind of sign-in HKAIVERSE uses (Microsoft Entra), kept separate from HK
 - Check the ElevenLabs workspace: agent authentication works with the pinned SDK, real call durations, and account-level spending limits.
 - Run real calls (microphone, interruptions, end and reload) in Chrome, Safari and on a phone.
 - Run the tests against Postgres and test a restore.
-- Move off Render's free plan (the service sleeps and the free database expires).
+- Set up Azure App Service and Azure Database for PostgreSQL (see Hosting) and point the domain at it.
 - Email verification and password reset, demo-request notifications, privacy notice and data deletion.
 - Booking, transfer and CRM actions do not exist yet: the agent only takes requests.
