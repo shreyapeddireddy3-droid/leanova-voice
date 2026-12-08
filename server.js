@@ -438,6 +438,21 @@ async function syncAgent(ws) {
 //   voice-failed    website read, but the voice agent could not be created (retry available)
 //   error           the website could not be read
 const building = new Set();
+// Raised whenever syncAgent's settings change, so agents made earlier are updated at start-up.
+// Version 1: calls need a signed URL from this server (enable_auth) and each call has a length cap.
+const AGENT_CONFIG_VERSION = 1;
+// Agents created before version 1 still accept calls without the server's limits. Update them, one at a time.
+async function updateOlderAgents() {
+  if (!XI_KEY) return;
+  let updated = 0, failed = 0;
+  for (const wsId of await store.listWorkspaceIds()) {
+    const ws = await store.getWorkspace(wsId);
+    if (!ws?.agentId || !ws.pages?.length || (ws.agentConfigVersion || 0) >= AGENT_CONFIG_VERSION) continue;
+    await buildWorkspace(wsId, { readSite: false });
+    (await store.getWorkspace(wsId))?.agentConfigVersion >= AGENT_CONFIG_VERSION ? updated++ : failed++;
+  }
+  if (updated || failed) console.log(`Updated older voice agents: ${updated} done, ${failed} failed (failed ones show "Try again" to their owner).`);
+}
 async function buildWorkspace(wsId, { readSite = true } = {}) {
   if (building.has(wsId)) return;
   building.add(wsId);
@@ -456,7 +471,7 @@ async function buildWorkspace(wsId, { readSite = true } = {}) {
     if (!XI_KEY) { await store.updateWorkspace(wsId, w => { w.status = 'knowledge-ready'; w.readyAt = Date.now(); }); return; }
     try {
       const agentId = await syncAgent(ws);
-      await store.updateWorkspace(wsId, w => { w.agentId = agentId; w.status = 'ready'; w.error = null; w.readyAt = Date.now(); });
+      await store.updateWorkspace(wsId, w => { w.agentId = agentId; w.status = 'ready'; w.error = null; w.readyAt = Date.now(); w.agentConfigVersion = AGENT_CONFIG_VERSION; });
     } catch (e) {
       console.error('Voice agent setup failed for', wsId, e.message);
       await store.updateWorkspace(wsId, w => { w.status = 'voice-failed'; w.error = 'Your voice agent could not be created. Please try again.'; w.providerError = e.message.slice(0, 300); });
@@ -665,7 +680,7 @@ app.patch('/api/workspace/agent', auth, wrap(async (req, res) => {
   if (!XI_KEY || !ws.pages?.length || building.has(ws.id)) return res.json({ ok: true, workspace: wsView(ws) });
   try {
     const agentId = await syncAgent(ws);
-    ws = await store.updateWorkspace(ws.id, w => { w.agentId = agentId; w.status = 'ready'; w.error = null; });
+    ws = await store.updateWorkspace(ws.id, w => { w.agentId = agentId; w.status = 'ready'; w.error = null; w.agentConfigVersion = AGENT_CONFIG_VERSION; });
     res.json({ ok: true, workspace: wsView(ws) });
   } catch (e) {
     console.error('Agent update failed for', ws.id, e.message);
@@ -822,4 +837,5 @@ app.use((err, req, res, next) => {
 });
 
 const HOST = env.HOST || undefined;
+setTimeout(() => updateOlderAgents().catch(e => console.error('Updating older agents failed:', e.message)), 2000).unref();
 app.listen(PORT, HOST, () => console.log(`Leanova Voice running on http://localhost:${PORT}  (voice agents: ${XI_KEY ? 'ON' : 'OFF — add ELEVENLABS_API_KEY to .env'}; database: ${env.DATABASE_URL ? 'Postgres' : 'local file'}; sign-in buttons: ${providerList().map(p => p.label).join(', ') || 'none'})`));
