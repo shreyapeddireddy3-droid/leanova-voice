@@ -7,6 +7,7 @@ import path from 'node:path';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import { fileURLToPath } from 'node:url';
+import { INDUSTRIES, GOALS, FIELD_INFO, LANGUAGES, goalView, goalsFor, goalSteps, defaultFields } from './catalog.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
@@ -38,39 +39,6 @@ function save() {
 }
 const id = () => crypto.randomBytes(9).toString('base64url');
 
-// ---------- industries (Leanova's 6 domains) ----------
-export const INDUSTRIES = {
-  'hospital-clinic': {
-    label: 'Hospital & Clinic',
-    tasks: 'book, confirm and reschedule patient appointments; answer questions about departments, doctors, timings, location and services; collect new patient details (name, phone, reason for visit)',
-    urgent: 'If the caller describes a medical emergency (chest pain, breathing trouble, heavy bleeding, unconscious person), tell them to call the local emergency number right away and offer to connect them to staff.',
-  },
-  veterinary: {
-    label: 'Veterinary',
-    tasks: 'book and reschedule pet appointments; answer questions about services, vaccinations, timings and location; collect owner name, phone, pet name, species and reason for visit',
-    urgent: 'If the pet is in danger (poisoning, not breathing, severe injury, heavy bleeding), tell the owner to come in or go to the nearest emergency vet immediately and offer to connect them to staff.',
-  },
-  manufacturing: {
-    label: 'Industrial Manufacturing',
-    tasks: 'answer questions about products, capabilities, certifications and lead times; take RFQ / quote requests (company, contact, part or product, quantity, deadline); route order-status and supplier calls',
-    urgent: 'If the caller reports a safety incident or a line-down situation, take their details and mark it URGENT for the team.',
-  },
-  'electronics-manufacturing': {
-    label: 'Electronics Manufacturing',
-    tasks: 'answer questions about PCB / assembly / testing services, capabilities and certifications; take quote requests (company, contact, product, quantity, files available, deadline); handle order-status questions',
-    urgent: 'If a customer reports a quality escape or a production stoppage, take their details and mark it URGENT for the team.',
-  },
-  'distribution-warehousing': {
-    label: 'Distribution & Warehousing',
-    tasks: 'answer questions about storage, fulfilment, shipping and service areas; take new-customer enquiries (company, volume, product type, locations); handle delivery / pickup status questions and schedule dock appointments',
-    urgent: 'If the caller reports a missed critical delivery or damaged goods, take their details and mark it URGENT for the team.',
-  },
-  packaging: {
-    label: 'Packaging',
-    tasks: 'answer questions about packaging products, materials, custom printing, minimum order quantities and lead times; take quote and sample requests (company, contact, product, size, quantity, deadline)',
-    urgent: 'If a customer reports a wrong or late shipment holding up their production, take their details and mark it URGENT for the team.',
-  },
-};
 
 // ---------- auth helpers ----------
 function hashPassword(pw, salt = crypto.randomBytes(16).toString('hex')) {
@@ -249,7 +217,7 @@ async function readWebsite(startUrl, maxPages = 12) {
 function collectFacts(f, html, lines, url) {
   const bump = (m, k, n = 1) => k && m.set(k, (m.get(k) || 0) + n);
   if (!f.contactPage && /contact/i.test(url)) f.contactPage = url;
-  for (const m of html.matchAll(/mailto:([^"'?\s>]+)/gi)) bump(f.emails, decodeURIComponent(m[1]).toLowerCase(), 3);
+  for (const m of html.matchAll(/mailto:([^"'?\s>]+)/gi)) { let e = m[1]; try { e = decodeURIComponent(e); } catch {} bump(f.emails, decode(e).toLowerCase(), 3); }
   for (const m of html.matchAll(/tel:([+\d][\d\s().-]{6,})/gi)) bump(f.phones, m[1].trim(), 3);
   const text = lines.join('\n');
   for (const m of text.matchAll(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi)) if (!/\.(png|jpg|jpeg|gif|webp|svg)$/i.test(m[0])) bump(f.emails, m[0].toLowerCase());
@@ -259,8 +227,8 @@ function collectFacts(f, html, lines, url) {
   }
   for (const l of lines) {
     if (l.length > 220) continue;
-    if (/\b\d{6}\b|\b\d{5}(-\d{4})?\b/.test(l) && /(road|rd\b|street|st\b|floor|nagar|colony|sector|suite|avenue|lane|block|plot|building|tower|complex|hyderabad|bangalore|bengaluru|chennai|mumbai|delhi|pune|india|telangana|usa|uk)/i.test(l)) bump(f.address, l, /contact|about/i.test(url) ? 2 : 1);
-    if (/\b(mon|tue|wed|thu|fri|sat|sun)[a-z]*\b/i.test(l) && /\d{1,2}(:\d{2})?\s*(am|pm)|\d{1,2}:\d{2}|24\s*\/\s*7|24 hours/i.test(l)) bump(f.hours, l);
+    if (/\b\d{6}\b|\b\d{5}(-\d{4})?\b/.test(l) && /(road|rd\b|street|st\b|floor|nagar|colony|sector|suite|avenue|lane|block|plot|building|tower|complex|hyderabad|bangalore|bengaluru|chennai|mumbai|delhi|pune|india|telangana|usa|uk)/i.test(l)) bump(f.address, l.replace(/^(our )?(address|location|visit us)\s*[:\-]\s*/i, ''), /contact|about/i.test(url) ? 2 : 1);
+    if (/\b(mon|tue|wed|thu|fri|sat|sun)[a-z]*\b|\b(every ?day|daily|all days|7 days|open)\b/i.test(l) && /\d{1,2}(:\d{2})?\s*(am|pm)|\d{1,2}:\d{2}|24\s*\/\s*7|24 hours/i.test(l)) bump(f.hours, l);
   }
 }
 
@@ -275,7 +243,7 @@ function details(ws) {
     email: d.email || (f.emails || [])[0] || '',
     address: d.address || f.address || '',
     city: f.city || '',
-    contactPage: f.contactPage || ws.website,
+    contactPage: f.contactPage || ws.website || '',
   };
 }
 
@@ -286,10 +254,12 @@ function contactLine(d, company) {
   const bits = [];
   if (d.phone) bits.push(`call us on ${d.phone}`);
   if (d.email) bits.push(`email ${d.email}`);
-  return bits.length ? `You can ${bits.join(' or ')}.` : `You can reach ${company} through the contact page: ${d.contactPage}`;
+  return bits.length ? `You can ${bits.join(' or ')}.` : d.contactPage ? `You can reach ${company} through the contact page: ${d.contactPage}` : `Please contact ${company} directly and the team will help you.`;
 }
 function answerFromSite(ws, question) {
   const q = question.toLowerCase(), d = details(ws), co = ws.company;
+  const docs = [...(ws.pages || []), ...(ws.knowledge || []).map(k => ({ url: k.url || '', title: k.title, text: k.text }))];
+  const srcOf = list => [...new Map(list.filter(x => x.p.url).map(x => [x.p.url, { url: x.p.url, title: x.p.title }])).values()];
   const src = d.contactPage ? [{ url: d.contactPage, title: 'Contact' }] : [];
   // small talk
   if (/\bhow (are|r) (you|u)\b|how('s| is) it going|how do you do|what'?s up|how are things/.test(q))
@@ -311,9 +281,9 @@ function answerFromSite(ws, question) {
   if (/where|locat|address|office|visit|direction|situated|branch|map/.test(q))
     return { answer: d.address ? `We're located at ${d.address}. ${contactLine(d, co)}` : d.city ? `${co} is based in ${d.city}. For the exact address and directions, please contact us. ${contactLine(d, co)}` : `For our exact location and directions, please contact us. ${contactLine(d, co)}`, sources: src };
   if (/price|pricing|cost|fee|charge|rate|quote|how much|budget|package|plan/.test(q)) {
-    const priceLines = ws.pages.flatMap(p => p.text.split('\n').filter(l => /(₹|\brs\.?\s?\d|\binr\b|\$\s?\d|\busd\b|per month|\/month|pricing|how much does it cost)/i.test(l) && l.length < 200).map(l => ({ l, p }))).slice(0, 3);
+    const priceLines = docs.flatMap(p => p.text.split('\n').filter(l => /(₹|\brs\.?\s?\d|\binr\b|\$\s?\d|\busd\b|per month|\/month|pricing|how much does it cost)/i.test(l) && l.length < 200).map(l => ({ l, p }))).slice(0, 3);
     return priceLines.length
-      ? { answer: `Here's what our website says about pricing:\n• ${priceLines.map(x => x.l).join('\n• ')}\n\nFor an exact quote, ${contactLine(d, co).replace(/^You can /, '')}`, sources: [...new Map(priceLines.map(x => [x.p.url, { url: x.p.url, title: x.p.title }])).values()] }
+      ? { answer: `Here's what our website says about pricing:\n• ${priceLines.map(x => x.l).join('\n• ')}\n\nFor an exact quote, ${contactLine(d, co).replace(/^You can /, '')}`, sources: srcOf(priceLines) }
       : { answer: `Pricing depends on your exact requirements, so ${co} shares a custom quote. Tell us what you need and our team will get back to you. ${contactLine(d, co)}`, sources: src };
   }
   if (/service|offer|do you do|provide|product|solution|what do you|what does|speciali|help with/.test(q)) {
@@ -331,7 +301,7 @@ function answerFromSite(ws, question) {
   // general question: find the best matching sentences on the website
   const qw = words(question);
   const sentences = [];
-  ws.pages.forEach(p => p.text.split(/\n|(?<=[.!?])\s+/).forEach(s => { if (s.length > 30 && s.length < 400) sentences.push({ s, p }); }));
+  docs.forEach(p => p.text.split(/\n|(?<=[.!?])\s+/).forEach(s => { if (s.length > 30 && s.length < 400) sentences.push({ s, p }); }));
   const scored = sentences.map(x => {
     const w = words(x.s);
     let sc = 0;
@@ -339,7 +309,7 @@ function answerFromSite(ws, question) {
     return { ...x, sc: sc / Math.max(1, qw.length) };
   }).filter(x => x.sc >= 0.5).sort((a, b) => b.sc - a.sc).slice(0, 2);
   if (!scored.length) return { answer: `I don't have that detail right now. Our team can help you with it. ${contactLine(d, co)}`, sources: src };
-  return { answer: scored.map(x => x.s).join(' '), sources: [...new Map(scored.map(x => [x.p.url, { url: x.p.url, title: x.p.title }])).values()] };
+  return { answer: scored.map(x => x.s).join(' '), sources: srcOf(scored) };
 }
 
 // ---------- ElevenLabs ----------
@@ -353,69 +323,155 @@ async function xi(pathname, opts = {}) {
   if (!r.ok) throw new Error(`ElevenLabs ${r.status}: ${(json.detail && (json.detail.message || JSON.stringify(json.detail))) || body.slice(0, 200)}`);
   return json;
 }
-function buildPrompt(ws) {
-  const ind = INDUSTRIES[ws.industry] || INDUSTRIES['hospital-clinic'];
-  const site = ws.pages.map(p => `### ${p.title} (${p.url})\n${p.text}`).join('\n\n').slice(0, 45000);
-  const d = details(ws);
-  return `You are ${ws.agentName}, the friendly AI receptionist for ${ws.company} (${ind.label}). This assistant is powered by Leanova.
+// ---------- the agent's handbook (role + call flow + rules), editable by the owner ----------
+function makeHandbook(ws) {
+  const ind = INDUSTRIES[ws.industry] || INDUSTRIES.other;
+  const g = goalView(ws.goal || ind.goals[0], ws.industry);
+  const steps = goalSteps(ws.goal || ind.goals[0], ws.industry);
+  return `## Role
+You are ${ws.agentName}, the friendly AI receptionist for ${ws.company} (${ind.label}). Your main job: ${g.title.toLowerCase()}. You also ${ind.tasks}. Speak warmly and professionally, in short, simple sentences.${ws.goalNote ? `\n\nThe business asked for this: ${ws.goalNote}` : ''}
 
-# Your job
-- Greet callers warmly and find out how you can help.
-- ${ind.tasks}.
-- Answer from the business details and website information below. Never invent prices, discounts or policies.
-- Common questions — always give a clear, direct answer:
-  • Timings: say the opening hours below.${d.hoursIsDefault ? ' (These are standard hours; add that callers can call ahead to confirm.)' : ''}
-  • Contact: give the phone and/or email below.
-  • Location: give the address below; if there is none, offer the contact details instead.
-  • Prices: quote any prices from the website; otherwise explain that pricing depends on requirements and offer to have the team send a quote.
-  • Services: summarise the main services from the website in a short list.
-- Small talk ("how are you", "thank you", "bye", "who are you"): reply naturally in one short friendly sentence (e.g. "I'm doing well, thanks for asking!"), then offer to help. If asked whether you are a bot, say you are an AI assistant for ${ws.company}.
-- If a question is not covered, say you don't have that detail and offer to take a message so the team can call back.
-- When taking a message or booking request, collect: full name, phone number, email (optional) and the reason. Repeat the details back to confirm.
+## Call flow
+${steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}
+
+## Common questions (always answer clearly)
+- Timings: say the opening hours from Business details.
+- Contact: give the phone and / or email from Business details.
+- Location: give the address. If there is none, give the city and the contact details.
+- Prices: quote only prices that are on the website. Otherwise say the price depends on what they need and offer to have the team share it.
+- Services: summarise the main services or products in a short list.
+
+## Rules
+- Answer only from Business details, Extra knowledge and Website information. Never invent prices, discounts, availability or policies.
+- Ask one question at a time and skip anything the caller already told you.
+- Small talk ("how are you", "thank you", "bye"): reply naturally in one short friendly sentence, then offer to help. If asked whether you are a bot, say you are an AI assistant for ${ws.company}.
+- If you don't know something, say so and offer to take a message so the team can call back.
 - ${ind.urgent}
-- Keep answers short (1–3 sentences), clear and polite. Use simple English. Ask one question at a time. Do not read out URLs unless asked.
-${ws.extraInstructions ? '\n# Extra instructions from the business\n' + ws.extraInstructions + '\n' : ''}
+- Do not read out website links unless the caller asks.`;
+}
+function buildPrompt(ws) {
+  const site = (ws.pages || []).map(p => `### ${p.title}${p.url ? ` (${p.url})` : ''}\n${p.text}`).join('\n\n').slice(0, 45000);
+  const d = details(ws);
+  const kb = (ws.knowledge || []).map(k => `### ${k.title}\n${k.text}`).join('\n\n').slice(0, 20000);
+  const fields = (ws.collect || []);
+  return `${ws.handbook || makeHandbook(ws)}
+
+## Details to collect on every call
+${fields.length ? fields.map(f => `- ${f.key.replace(/_/g, ' ')}: ${f.desc}`).join('\n') : '- Nothing special. Only answer questions.'}
+
+## Powered by
+This assistant is powered by Leanova.
+
 # Business details
 - Company: ${ws.company}
-- Opening hours: ${d.hours}
-- Phone: ${d.phone || 'not listed — offer to take a message'}
+- Business type: ${INDUSTRIES[ws.industry]?.label || 'Business'}
+- Opening hours: ${d.hours}${d.hoursIsDefault ? ' (standard hours: add that callers can call ahead to confirm)' : ''}
+- Phone: ${d.phone || 'not listed (offer to take a message)'}
 - Email: ${d.email || 'not listed'}
-- Address: ${d.address || (d.city ? `based in ${d.city} (exact address not listed — offer the contact details)` : 'not listed')}
-- Website: ${ws.website}
-
-# Website information (from ${ws.website})
-${site}`;
+- Address: ${d.address || (d.city ? `based in ${d.city} (exact address not listed, so offer the contact details)` : 'not listed')}
+- Website: ${ws.website || 'none'}
+${ws.extraInstructions ? `\n# Extra instructions from the business\n${ws.extraInstructions}\n` : ''}${kb ? `\n# Extra knowledge (added by the business)\n${kb}\n` : ''}
+# Website information${ws.website ? ` (from ${ws.website})` : ''}
+${site || 'No website. Use the business details and extra knowledge above.'}`;
 }
+// ElevenLabs voices on the account (cached for an hour)
+let voiceCache = { at: 0, list: [] };
+async function voices() {
+  if (!XI_KEY) return [];
+  if (Date.now() - voiceCache.at < 3600_000 && voiceCache.list.length) return voiceCache.list;
+  const out = await xi('/v1/voices');
+  voiceCache = {
+    at: Date.now(),
+    list: (out.voices || []).map(v => ({
+      id: v.voice_id, name: v.name.split(/\s+-\s+/)[0], gender: v.labels?.gender || '', accent: v.labels?.accent || '',
+      age: (v.labels?.age || '').replace(/_/g, ' '), use: (v.labels?.use_case || v.labels?.['use case'] || '').replace(/_/g, ' '),
+      desc: v.name.split(/\s+-\s+/)[1] || v.labels?.descriptive || '', preview: v.preview_url || '',
+    })),
+  };
+  return voiceCache.list;
+}
+const MAX_CALL = [300, 600, 900, 1800];
 async function syncAgent(ws) {
   if (!XI_KEY) return;
+  const lang = LANGUAGES[ws.language] ? ws.language : 'en';
+  const voiceId = ws.voiceId || XI_VOICE;
+  // English agents must use a v2 model, other languages the multilingual v2.5 model
+  const tts = { ...(voiceId ? { voice_id: voiceId } : {}), model_id: lang === 'en' ? 'eleven_flash_v2' : 'eleven_flash_v2_5' };
   const conversation_config = {
-    agent: { first_message: ws.firstMessage, language: 'en', prompt: { prompt: buildPrompt(ws) } },
-    ...(XI_VOICE ? { tts: { voice_id: XI_VOICE } } : {}),
+    agent: { first_message: ws.speaksFirst === false ? '' : ws.firstMessage, language: lang, prompt: { prompt: buildPrompt(ws) } },
+    conversation: { max_duration_seconds: MAX_CALL.includes(+ws.maxCall) ? +ws.maxCall : 600 },
+    tts,
   };
-  const name = `${ws.company} · AI Receptionist (Leanova)`;
-  // allow the dashboard's text chat to use the same agent without voice
-  const platform_settings = { overrides: { conversation_config_override: { conversation: { text_only: true } } } };
-  if (ws.agentId) {
-    await xi(`/v1/convai/agents/${ws.agentId}`, { method: 'PATCH', body: JSON.stringify({ name, conversation_config, platform_settings }) });
-  } else {
-    const out = await xi('/v1/convai/agents/create', { method: 'POST', body: JSON.stringify({ name, conversation_config, platform_settings }) });
-    ws.agentId = out.agent_id;
-  }
+  const name = `${ws.company} · ${ws.agentName} (Leanova)`;
+  // text_only override: lets the dashboard chat use the same agent without voice.
+  // data_collection: the details pulled out of every conversation afterwards.
+  const platform_settings = {
+    overrides: { conversation_config_override: { conversation: { text_only: true } } },
+    data_collection: Object.fromEntries((ws.collect || []).map(f => [f.key, { type: 'string', description: f.desc }])),
+  };
+  const body = JSON.stringify({ name, conversation_config, platform_settings });
+  if (ws.agentId) await xi(`/v1/convai/agents/${ws.agentId}`, { method: 'PATCH', body });
+  else ws.agentId = (await xi('/v1/convai/agents/create', { method: 'POST', body })).agent_id;
 }
 
+// what the setup screen says after reading the website
+function siteSummary(ws) {
+  const d = details(ws), ind = INDUSTRIES[ws.industry] || INDUSTRIES.other;
+  const home = (ws.pages || [])[0];
+  const found = [], missing = [];
+  (d.phone ? found : missing).push(d.phone ? `Phone: ${d.phone}` : 'phone number');
+  (d.email ? found : missing).push(d.email ? `Email: ${d.email}` : 'email');
+  (d.address ? found : missing).push(d.address ? `Address: ${d.address}` : 'address');
+  if (!d.hoursIsDefault) found.push(`Timings: ${d.hours}`); else missing.push('opening hours');
+  return {
+    about: home?.desc && home.desc.length > 20 ? home.desc : `${ws.company} is a ${ind.label} business${d.city ? ` in ${d.city}` : ''}.`,
+    pages: (ws.pages || []).filter(p => p.url).length, found, missing,
+    hoursNote: d.hoursIsDefault ? `No timings found, so your agent will say "${DEFAULT_HOURS}". You can change this any time.` : '',
+  };
+}
+// what the setup screen says after building the agent
+function agentSummary(ws) {
+  const v = voiceCache.list.find(x => x.id === (ws.voiceId || XI_VOICE));
+  return {
+    name: ws.agentName, greeting: ws.firstMessage, goal: goalView(ws.goal, ws.industry),
+    steps: goalSteps(ws.goal, ws.industry), collect: ws.collect || [],
+    knows: [ws.website ? `${(ws.pages || []).filter(p => p.url).length} pages of ${ws.website}` : 'Your business description', 'Your timings, phone, email and address', 'Common questions, small talk and urgent calls'],
+    language: LANGUAGES[ws.language] || 'English', voice: v ? v.name : 'Standard voice',
+  };
+}
+
+// turn a "no website" description into a page the agent can read
+function aboutPage(ws) {
+  return { url: '', title: ws.company, desc: ws.about.split('\n')[0].slice(0, 200), text: ws.about.slice(0, 12000) };
+}
 async function buildWorkspace(ws) {
   ws.status = 'reading'; ws.error = null; save();
   try {
-    const out = await readWebsite(ws.website);
-    ws.pages = out.pages; ws.facts = out.facts;
+    if (ws.website) { const out = await readWebsite(ws.website); ws.pages = out.pages; ws.facts = out.facts; }
+    else {
+      ws.pages = [aboutPage(ws)];
+      const f = { emails: new Map(), phones: new Map(), address: new Map(), hours: new Map(), contactPage: null };
+      const lines = ws.about.split('\n').map(l => l.trim()).filter(Boolean);
+      collectFacts(f, '', lines, '');
+      const top = m => [...m.entries()].sort((a, b) => b[1] - a[1]).map(e => e[0]);
+      ws.facts = { emails: top(f.emails).slice(0, 2), phones: top(f.phones).slice(0, 2), address: top(f.address)[0] || '', city: '', hours: top(f.hours)[0] || '', contactPage: null };
+    }
+    if (!ws.goal) { ws.status = 'choose-goal'; save(); return; } // the owner picks what the agent does, then we build it
     ws.status = XI_KEY ? 'creating-agent' : 'ready'; save();
     if (XI_KEY) { await syncAgent(ws); ws.status = 'ready'; }
     ws.readyAt = Date.now();
   } catch (e) {
-    ws.status = ws.pages?.length ? 'ready' : 'error';
+    ws.status = ws.pages?.length ? (ws.goal ? 'ready' : 'choose-goal') : 'error';
     ws.error = e.message;
   }
   save();
+}
+// give a workspace its use-case, handbook and fields (new or changed goal)
+function applyGoal(ws, goal, note) {
+  ws.goal = GOALS[goal] ? goal : (INDUSTRIES[ws.industry] || INDUSTRIES.other).goals[0];
+  if (note !== undefined) ws.goalNote = String(note || '').trim().slice(0, 500);
+  ws.collect = defaultFields(ws.goal);
+  ws.handbook = makeHandbook(ws); ws.handbookCustom = false;
 }
 
 // ---------- app ----------
@@ -436,7 +492,7 @@ app.use((req, res, next) => {
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com",
       "img-src 'self' data: blob:",
-      "media-src 'self' blob: data:",
+      "media-src 'self' blob: data: https:",
       "worker-src 'self' blob: data:",
       "connect-src 'self' https: wss:",
       "frame-ancestors 'none'", "base-uri 'self'", "form-action 'self'", "object-src 'none'",
@@ -457,7 +513,7 @@ function limit(name, max, windowMs, keyFn = () => '') {
 }
 setInterval(() => { const now = Date.now(); for (const [k, h] of hits) if (!h.some(x => now - x < 3600_000)) hits.delete(k); }, 600_000).unref();
 app.use('/api', (req, res, next) => {
-  if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) && !req.is('application/json') && req.headers['content-length'] !== '0' && req.path !== '/workspace/rebuild' && req.path !== '/logout')
+  if (['POST', 'PATCH', 'PUT', 'DELETE'].includes(req.method) && !req.is('application/json') && (+req.headers['content-length'] > 0 || req.headers['transfer-encoding']) && req.path !== '/workspace/rebuild' && req.path !== '/logout')
     return res.status(415).json({ error: 'Unsupported request.' });
   next();
 });
@@ -470,7 +526,6 @@ app.use('/api/ask', limit('ask', 30, 60_000));
 app.use('/api/workspace', limit('ws', 30, 60_000));
 app.use(express.static(path.join(__dirname, 'public'), { extensions: ['html'] }));
 
-app.get('/api/config', (req, res) => res.json({ voiceEnabled: !!XI_KEY, industries: Object.fromEntries(Object.entries(INDUSTRIES).map(([k, v]) => [k, v.label])) }));
 
 // Book a demo
 // live field checks for the forms (email / website)
@@ -497,26 +552,33 @@ app.post('/api/demo', async (req, res) => {
   res.json({ ok: true });
 });
 
-// Sign up (Try for free) — creates account + workspace, then reads the website in the background
+// Sign up (Try for free) — creates account + workspace, then reads the website (or the description) in the background
 app.post('/api/signup', async (req, res) => {
   const b = req.body || {};
   const name = String(b.name || '').trim(), email = String(b.email || '').trim().toLowerCase();
   const company = String(b.company || '').trim(), website = String(b.website || '').trim();
-  if (!name || !company || !website) return res.status(400).json({ error: 'Please fill in all fields.' });
+  const noWebsite = b.noWebsite === true || b.noWebsite === 'on', about = String(b.about || '').trim();
   if (!NAME_RE.test(name)) return res.status(400).json({ error: 'Please enter your full name (letters only).', field: 'name' });
   const emailErr = await checkEmail(email);
   if (emailErr) return res.status(400).json({ error: emailErr, field: 'email' });
   const pwErr = passwordError(String(b.password || ''));
   if (pwErr) return res.status(400).json({ error: pwErr, field: 'password' });
-  if (company.length < 2 || company.length > 80 || !/[a-z0-9]/i.test(company)) return res.status(400).json({ error: 'Please enter your company name.', field: 'company' });
   if (db.users.some(u => u.email === email)) return res.status(400).json({ error: 'An account with this email already exists. Please log in.', field: 'email' });
-  const site = await checkWebsite(website);
-  if (site.error) return res.status(400).json({ error: site.error, field: 'website' });
-  const industry = INDUSTRIES[b.industry] ? b.industry : 'hospital-clinic';
+  if (company.length < 2 || company.length > 80 || !/[a-z0-9]/i.test(company)) return res.status(400).json({ error: 'Please enter your business name.', field: 'company' });
+  if (!INDUSTRIES[b.industry]) return res.status(400).json({ error: 'Please choose your type of business.', field: 'industry' });
+  let siteUrl = '';
+  if (noWebsite) {
+    if (about.length < 40) return res.status(400).json({ error: 'Please describe your business in a few lines (at least 40 characters): what you offer, timings, address and phone.', field: 'about' });
+  } else {
+    if (!website) return res.status(400).json({ error: 'Please enter your website, or tick "I don\'t have a website".', field: 'website' });
+    const site = await checkWebsite(website);
+    if (site.error) return res.status(400).json({ error: site.error, field: 'website' });
+    siteUrl = site.url;
+  }
   const ws = {
-    id: id(), company, website: site.url, industry, created: Date.now(), status: 'reading', pages: [], details: {},
+    id: id(), company, website: siteUrl, about: noWebsite ? about.slice(0, 12000) : '', industry: b.industry, created: Date.now(), status: 'reading', pages: [], details: {},
     agentName: 'Ava', firstMessage: `Hi, thanks for calling ${company}! This is Ava, your AI assistant. How can I help you today?`,
-    extraInstructions: '', agentId: null, checklist: {},
+    extraInstructions: '', agentId: null, checklist: {}, goal: null, language: 'en', speaksFirst: true, maxCall: 600, knowledge: [],
   };
   const user = { id: id(), name, email, ...hashPassword(b.password), workspaceId: ws.id, created: Date.now() };
   ws.ownerId = user.id;
@@ -541,16 +603,54 @@ app.post('/api/logout', (req, res) => {
 
 function wsView(ws) {
   const { pages, ownerId, upgrading, ...rest } = ws;
-  return { ...rest, industryLabel: INDUSTRIES[ws.industry]?.label, effective: details(ws), defaultHours: DEFAULT_HOURS, pages: (pages || []).map(p => ({ url: p.url, title: p.title, desc: p.desc, chars: p.text.length })) };
+  return {
+    ...rest, industryLabel: INDUSTRIES[ws.industry]?.label, effective: details(ws), defaultHours: DEFAULT_HOURS,
+    voiceName: ws.voiceName || (voiceCache.list.find(v => v.id === XI_VOICE) || {}).name || '',
+    goalInfo: ws.goal ? goalView(ws.goal, ws.industry) : null, goals: goalsFor(ws.industry), allGoals: goalsFor(ws.industry, true),
+    summary: ['choose-goal', 'creating-agent', 'ready'].includes(ws.status) ? siteSummary(ws) : null,
+    pages: (pages || []).map(p => ({ url: p.url, title: p.title, desc: p.desc, chars: p.text.length })),
+  };
 }
 app.get('/api/me', auth, (req, res) => {
   const ws = req.workspace;
   // workspaces made before contact/hours extraction existed: refresh them once
   if (!ws.facts && ws.status === 'ready' && !ws.upgrading) { ws.upgrading = true; buildWorkspace(ws).finally(() => { delete ws.upgrading; save(); }); }
+  // workspaces made before use-cases existed: give them the recommended one
+  if (!ws.goal && ws.status === 'ready') { applyGoal(ws); ws.knowledge = ws.knowledge || []; save(); }
   res.json({ user: publicUser(req.user), workspace: wsView(ws), voiceEnabled: !!XI_KEY });
 });
 
+app.get('/api/config', (req, res) => res.json({
+  voiceEnabled: !!XI_KEY, languages: LANGUAGES, fieldInfo: FIELD_INFO,
+  industries: Object.fromEntries(Object.entries(INDUSTRIES).map(([k, v]) => [k, { label: v.label, icon: v.icon }])),
+  goals: Object.fromEntries(Object.keys(INDUSTRIES).map(k => [k, goalsFor(k)])),
+}));
+
 app.post('/api/workspace/rebuild', auth, (req, res) => { buildWorkspace(req.workspace); res.json({ ok: true }); });
+
+// setup step 2: the owner picks what the agent should do, then we build it
+app.post('/api/workspace/setup', auth, async (req, res) => {
+  const ws = req.workspace, b = req.body || {};
+  if (!['choose-goal', 'ready', 'error'].includes(ws.status) || !ws.pages?.length) return res.status(409).json({ error: 'Still reading your website. Please wait a few seconds.' });
+  if (!GOALS[b.goal]) return res.status(400).json({ error: 'Please choose what your agent should do.', field: 'goal' });
+  if (String(b.note || '').length > 500) return res.status(400).json({ error: 'Please keep this under 500 characters.', field: 'note' });
+  applyGoal(ws, b.goal, b.note);
+  ws.status = XI_KEY ? 'creating-agent' : 'ready'; save();
+  try {
+    if (XI_KEY) { await voices().catch(() => {}); await syncAgent(ws); }
+    ws.status = 'ready'; ws.readyAt = Date.now(); ws.error = null; save();
+    res.json({ ok: true, workspace: wsView(ws), agent: agentSummary(ws) });
+  } catch (e) {
+    console.error('ElevenLabs error:', e.message);
+    ws.status = 'ready'; ws.error = 'Voice agent could not be created yet. Open "Your agent" and press Save to try again.'; save();
+    res.json({ ok: true, workspace: wsView(ws), agent: agentSummary(ws), warning: ws.error });
+  }
+});
+
+app.get('/api/voices', auth, async (req, res) => {
+  try { res.json({ voices: await voices(), selected: req.workspace.voiceId || XI_VOICE || '' }); }
+  catch (e) { console.error('ElevenLabs error:', e.message); res.status(502).json({ error: 'Could not load voices right now. Please try again.' }); }
+});
 
 app.patch('/api/workspace/agent', auth, async (req, res) => {
   const ws = req.workspace, b = req.body || {};
@@ -560,6 +660,24 @@ app.patch('/api/workspace/agent', auth, async (req, res) => {
   if (b.phone !== undefined && phoneError(b.phone)) return bad('phone', phoneError(b.phone));
   if (b.email !== undefined && String(b.email).trim() && !emailOk(String(b.email).trim())) return bad('email', 'Please enter a valid email address, like hello@company.com.');
   if (b.hours !== undefined && String(b.hours).length > 200) return bad('hours', 'Please keep opening hours short (under 200 characters).');
+  if (b.handbook !== undefined && (String(b.handbook).trim().length < 50 || String(b.handbook).length > 12000)) return bad('handbook', 'The handbook should be between 50 and 12,000 characters.');
+  if (b.language !== undefined && !LANGUAGES[b.language]) return bad('language', 'Please choose a language from the list.');
+  if (b.maxCall !== undefined && !MAX_CALL.includes(+b.maxCall)) return bad('maxCall', 'Please choose a call length from the list.');
+  if (b.goal !== undefined && !GOALS[b.goal]) return bad('goal', 'Please choose a use case from the list.');
+  if (b.voiceId !== undefined && b.voiceId && !(await voices().catch(() => [])).some(v => v.id === b.voiceId)) return bad('voiceId', 'That voice is not available.');
+  let collect;
+  if (b.collect !== undefined) {
+    if (!Array.isArray(b.collect) || b.collect.length > 15) return bad('collect', 'You can collect up to 15 details.');
+    collect = [];
+    for (const f of b.collect) {
+      const key = String(f?.key || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 40);
+      const desc = String(f?.desc || '').trim().slice(0, 200);
+      if (!key || !/^[a-z]/.test(key)) return bad('collect', 'Each detail needs a name that starts with a letter, like "party size".');
+      if (!desc) return bad('collect', `Please describe "${key.replace(/_/g, ' ')}" in a few words.`);
+      if (!collect.some(c => c.key === key)) collect.push({ key, desc });
+    }
+  }
+  const regen = !ws.handbookCustom && (b.agentName !== undefined || b.industry !== undefined || b.goal !== undefined);
   if (b.agentName !== undefined) {
     const oldName = ws.agentName, newName = String(b.agentName).trim();
     // keep the greeting in step with a renamed agent
@@ -568,13 +686,52 @@ app.patch('/api/workspace/agent', auth, async (req, res) => {
     ws.agentName = newName;
   }
   if (b.firstMessage !== undefined) ws.firstMessage = String(b.firstMessage).trim().slice(0, 300);
+  if (b.speaksFirst !== undefined) ws.speaksFirst = b.speaksFirst !== false && b.speaksFirst !== 'false';
   if (b.extraInstructions !== undefined) ws.extraInstructions = String(b.extraInstructions).slice(0, 4000);
   if (b.industry && INDUSTRIES[b.industry]) ws.industry = b.industry;
+  if (b.language !== undefined) ws.language = b.language;
+  if (b.maxCall !== undefined) ws.maxCall = +b.maxCall;
+  if (b.voiceId !== undefined) { ws.voiceId = b.voiceId || ''; ws.voiceName = (voiceCache.list.find(v => v.id === ws.voiceId) || {}).name || ''; }
+  if (b.goal !== undefined && b.goal !== ws.goal) { ws.goal = b.goal; if (collect === undefined) ws.collect = defaultFields(b.goal); }
+  if (collect !== undefined) ws.collect = collect;
+  if (b.resetHandbook) { ws.handbook = makeHandbook(ws); ws.handbookCustom = false; }
+  else if (b.handbook !== undefined && String(b.handbook).trim() !== String(ws.handbook || '').trim()) { ws.handbook = String(b.handbook).trim(); ws.handbookCustom = true; }
+  else if (regen) ws.handbook = makeHandbook(ws);
   ws.details = ws.details || {};
   for (const k of ['hours', 'phone', 'email', 'address']) if (b[k] !== undefined) ws.details[k] = String(b[k]).trim().slice(0, 300);
   save();
-  try { await syncAgent(ws); save(); res.json({ ok: true, workspace: wsView(ws) }); }
-  catch (e) { console.error('ElevenLabs error:', e.message); res.status(502).json({ error: 'The voice service is busy. Please try again in a moment.' }); }
+  try { await syncAgent(ws); ws.error = null; save(); res.json({ ok: true, workspace: wsView(ws) }); }
+  catch (e) { console.error('ElevenLabs error:', e.message); res.status(502).json({ error: 'Saved, but the voice service is busy. Press Save again in a moment.' }); }
+});
+
+// extra knowledge: notes / FAQs typed by the owner, or another web page to read
+app.post('/api/workspace/knowledge', auth, async (req, res) => {
+  const ws = req.workspace, b = req.body || {};
+  ws.knowledge = ws.knowledge || [];
+  if (ws.knowledge.length >= 30) return res.status(400).json({ error: 'You can add up to 30 knowledge items.' });
+  let item;
+  if (b.type === 'url') {
+    const w = await checkWebsite(b.url);
+    if (w.error) return res.status(400).json({ error: w.error, field: 'url' });
+    const html = await fetchPage(w.url);
+    const t = html && htmlToText(html);
+    if (!t || !t.lines.length) return res.status(400).json({ error: 'We could not read any text on that page.', field: 'url' });
+    item = { id: id(), type: 'url', url: w.url, title: t.title || w.url, text: t.lines.join('\n').slice(0, 12000) };
+  } else {
+    const title = String(b.title || '').trim(), text = String(b.text || '').trim();
+    if (title.length < 2 || title.length > 100) return res.status(400).json({ error: 'Please give it a short title, like "Menu" or "Parking".', field: 'title' });
+    if (text.length < 10 || text.length > 12000) return res.status(400).json({ error: 'Please add the details (10 to 12,000 characters).', field: 'text' });
+    item = { id: id(), type: 'text', title, text };
+  }
+  ws.knowledge.push(item); save();
+  try { await syncAgent(ws); } catch (e) { console.error('ElevenLabs error:', e.message); }
+  res.json({ ok: true, workspace: wsView(ws) });
+});
+app.delete('/api/workspace/knowledge/:kid', auth, async (req, res) => {
+  const ws = req.workspace;
+  ws.knowledge = (ws.knowledge || []).filter(k => k.id !== req.params.kid); save();
+  try { await syncAgent(ws); } catch (e) { console.error('ElevenLabs error:', e.message); }
+  res.json({ ok: true, workspace: wsView(ws) });
 });
 
 app.post('/api/workspace/checklist', auth, (req, res) => {
@@ -585,7 +742,7 @@ app.post('/api/workspace/checklist', auth, (req, res) => {
 
 app.post('/api/ask', auth, (req, res) => {
   const ws = req.workspace;
-  if (!ws.pages?.length) return res.json({ answer: 'I am still reading your website. Give me a few seconds…', sources: [] });
+  if (!ws.pages?.length) return res.json({ answer: 'I am still reading about your business. Give me a few seconds…', sources: [] });
   ws.checklist.asked = true; save();
   res.json(answerFromSite(ws, String(req.body?.question || '').slice(0, 500)));
 });
@@ -616,4 +773,5 @@ app.get('/api/public/:wid', (req, res) => {
 });
 app.get('/talk/:wid', (req, res) => res.sendFile(path.join(__dirname, 'public', 'talk.html')));
 
+voices().catch(() => {}); // warm the voice list so names show straight away
 app.listen(PORT, () => console.log(`Leanova Voice running on http://localhost:${PORT}  (voice agents: ${XI_KEY ? 'ON' : 'OFF — add ELEVENLABS_API_KEY to .env'})`));

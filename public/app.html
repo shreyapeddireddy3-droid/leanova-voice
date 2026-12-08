@@ -23,15 +23,15 @@
   .menu a{display:flex;gap:10px;align-items:center;padding:9px 12px;border-radius:10px;text-decoration:none;font-weight:600;color:var(--ink2);font-size:15px}
   .menu a.on,.menu a:hover{background:var(--brand-l);color:var(--brand-d)}
   .side-foot{margin-top:auto;border-top:1px solid var(--line);padding-top:12px;font-size:13px}
-  .main{padding:28px 36px;max-width:1100px;width:100%}
+  .main{padding:28px 36px;max-width:1240px;width:100%}
   .top{display:flex;justify-content:space-between;align-items:center;margin-bottom:22px;gap:12px;flex-wrap:wrap}
   .status{display:inline-flex;gap:8px;align-items:center;font-weight:700;font-size:13px;padding:6px 12px;border-radius:99px;background:var(--brand-l);color:var(--brand-d)}
   .status.busy{background:#FEF3C7;color:#92400E}.status.err{background:#FEE2E2;color:var(--danger)}
   .chat{background:#fff;border:1px solid var(--line);border-radius:16px;display:flex;flex-direction:column;height:calc(100vh - 170px);min-height:460px}
   .chat-log{flex:1;overflow:auto;padding:22px}
   .msg{max-width:80%;margin-bottom:14px;white-space:pre-wrap;font-size:15px}
-  .msg.u{margin-left:auto;background:var(--ink);color:#fff;padding:11px 15px;border-radius:16px 16px 4px 16px}
-  .msg.a{background:var(--bg);padding:12px 16px;border-radius:16px 16px 16px 4px;border:1px solid var(--line)}
+  .msg.u{margin-left:auto;background:var(--ink);color:#fff;padding:11px 15px;border-radius:16px 16px 4px 16px;width:fit-content}
+  .msg.a{background:var(--bg);padding:12px 16px;border-radius:16px 16px 16px 4px;border:1px solid var(--line);width:fit-content}
   .msg .src{margin-top:8px;font-size:12px;color:var(--muted)}.msg .src a{color:var(--brand-d)}
   .chat-in{border-top:1px solid var(--line);padding:14px;display:flex;gap:10px}
   .chat-in input{border-radius:99px}
@@ -42,12 +42,57 @@
   .page-row a{font-weight:700;text-decoration:none}.page-row small{color:var(--muted)}
   table{width:100%;border-collapse:collapse;font-size:14px}th,td{text-align:left;padding:12px 10px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-weight:700;font-size:12px;text-transform:uppercase}
   tr.click{cursor:pointer}tr.click:hover{background:var(--bg)}
-  .talk-box{text-align:center;padding:40px 20px}
-  .orb{width:140px;height:140px;border-radius:50%;margin:0 auto 22px;background:radial-gradient(circle at 35% 30%,#5EEAD4,var(--brand) 55%,#0E1726);box-shadow:0 0 0 14px var(--brand-l);animation:orb 3s ease-in-out infinite}
-  @keyframes orb{50%{transform:scale(1.05);box-shadow:0 0 0 22px var(--brand-l)}}
+  .talk-box{text-align:center;padding:30px 10px}
+  .orb{width:120px;height:120px;border-radius:50%;margin:0 auto 22px;background:radial-gradient(circle at 35% 30%,#5EEAD4,var(--brand) 55%,#0E1726);box-shadow:0 0 0 14px var(--brand-l)}
   code.box{display:block;background:var(--ink);color:#E2E8F0;padding:14px;border-radius:10px;font-size:13px;overflow:auto;white-space:pre}
   .note{background:#FFFBEB;border:1px solid #FDE68A;color:#92400E;padding:12px 14px;border-radius:10px;font-size:14px;margin-bottom:16px}
-  @media(max-width:880px){.shell{grid-template-columns:1fr}.side{position:static;height:auto}.main{padding:20px}}
+  /* agent page */
+  .agent-grid{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;align-items:start}
+  .test{position:sticky;top:20px}
+  .tabs{display:flex;gap:4px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:4px;margin-bottom:14px}
+  .tabs button{flex:1;border:0;background:none;font:inherit;font-weight:700;font-size:14px;padding:8px;border-radius:8px;cursor:pointer;color:var(--muted)}
+  .tabs button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+  .mini-chat{height:380px;display:flex;flex-direction:column}
+  .mini-chat .chat-log{padding:4px 2px}
+  .mini-chat .msg{font-size:14px;max-width:90%}
+  .sec{background:#fff;border:1px solid var(--line);border-radius:14px;margin-bottom:12px;padding:0 20px}
+  .sec>summary{padding:16px 0;font-size:16px;justify-content:flex-start;align-items:center}.sec>summary:after{margin-left:auto}
+  .sec>summary small{font-weight:500;color:var(--muted);font-size:13px;margin-left:8px}
+  .sec>.in{padding:0 0 18px}
+  .sec[open]>summary{border-bottom:1px solid var(--line);margin-bottom:16px}
+  .row3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .pick{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1.5px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;font:inherit;font-size:15px;cursor:pointer;width:100%;text-align:left}
+  .pick:hover{border-color:var(--brand)}
+  .pick span{font-weight:700}.pick em{font-style:normal;color:var(--brand-d);font-weight:700;font-size:13px}
+  .radio-row{display:flex;gap:18px;margin-bottom:12px;flex-wrap:wrap}.radio-row label{display:flex;gap:6px;align-items:center;font-weight:600;margin:0;cursor:pointer}.radio-row input{width:auto;accent-color:var(--brand)}
+  textarea.hb{min-height:380px;font-family:ui-monospace,Consolas,monospace;font-size:13px;line-height:1.5}
+  .badge{font-size:11px;font-weight:800;border-radius:99px;padding:2px 8px;background:#FEF3C7;color:#92400E;margin-left:6px}
+  .frow{display:grid;grid-template-columns:200px 1fr 36px;gap:8px;margin-bottom:8px}
+  .frow input{padding:9px 11px;font-size:14px}
+  .x{border:1px solid var(--line);background:#fff;border-radius:8px;cursor:pointer;font-size:16px;color:var(--muted)}.x:hover{color:var(--danger);border-color:var(--danger)}
+  .fn{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}
+  .fn:last-child{border:0}.fn small{color:var(--muted)}
+  .savebar{position:sticky;bottom:0;background:linear-gradient(transparent,var(--bg) 30%);padding:18px 0 6px;display:flex;gap:12px;align-items:center}
+  /* modal */
+  .modal{position:fixed;inset:0;background:rgba(14,23,38,.45);display:grid;place-items:center;z-index:50;padding:20px}
+  .modal .box{background:#fff;border-radius:18px;width:min(920px,100%);max-height:88vh;display:flex;flex-direction:column;box-shadow:0 30px 80px rgba(0,0,0,.3)}
+  .modal header{display:flex;justify-content:space-between;align-items:center;padding:18px 22px;border-bottom:1px solid var(--line)}
+  .modal header h3{margin:0}
+  .modal .body{padding:18px 22px;overflow:auto}
+  .modal footer{padding:14px 22px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:10px;align-items:center}
+  .vgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .v{border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;gap:10px;align-items:center;cursor:pointer;background:#fff}
+  .v:hover{border-color:var(--brand)}.v.on{border-color:var(--brand);background:var(--brand-l)}
+  .v .play{width:32px;height:32px;border-radius:50%;border:0;background:var(--ink);color:#fff;cursor:pointer;flex:none;font-size:12px}
+  .v b{display:block;font-size:14px}.v small{color:var(--muted);font-size:12px;display:block;line-height:1.3}
+  .tgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+  .t{border:1.5px solid var(--line);border-radius:12px;padding:14px;cursor:pointer;background:#fff}
+  .t:hover{border-color:var(--brand)}.t.on{border-color:var(--brand);background:var(--brand-l)}
+  .t b{display:block;margin:6px 0 2px}.t small{color:var(--muted)}
+  .rec{font-size:11px;font-weight:800;background:var(--brand);color:#fff;border-radius:99px;padding:2px 8px;margin-left:6px}
+  .kb-item{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+  @media(max-width:1100px){.agent-grid{grid-template-columns:1fr}.test{position:static}}
+  @media(max-width:880px){.shell{grid-template-columns:1fr}.side{position:static;height:auto}.main{padding:20px}.row3,.vgrid,.tgrid{grid-template-columns:1fr}.frow{grid-template-columns:1fr 36px}.frow input:nth-child(2){grid-column:1}}
 </style>
 </head>
 <body>
@@ -60,7 +105,7 @@
     <nav class="menu">
       <a href="#home" data-tab="home">✨ Assistant</a>
       <a href="#agent" data-tab="agent">🎙️ Your agent</a>
-      <a href="#knowledge" data-tab="knowledge">📚 Knowledge</a>
+      <a href="#knowledge" data-tab="knowledge">📚 Knowledge base</a>
       <a href="#calls" data-tab="calls">📞 Conversations</a>
       <a href="#share" data-tab="share">🔗 Share &amp; embed</a>
     </nav>
@@ -70,10 +115,11 @@
   </aside>
   <main class="main" id="main"></main>
 </div>
+<div id="modal"></div>
 <script src="/common.js"></script>
 <script src="/leanova-call.js"></script>
 <script>
-let ME = null, TAB = 'home', CHAT = [];
+let ME = null, CFG = null, TAB = 'home', CHAT = [], TCHAT = [];
 const $ = s => document.querySelector(s);
 
 async function api(url, opts = {}) {
@@ -86,6 +132,7 @@ async function api(url, opts = {}) {
 async function load() {
   ME = await api('/api/me');
   const w = ME.workspace;
+  if (!w.goal && ['reading', 'choose-goal'].includes(w.status)) { location.href = '/setup'; throw new Error('setup'); }
   $('#ws-name').textContent = w.company; $('#ws-av').textContent = w.company[0].toUpperCase();
   $('#user-email').textContent = ME.user.email;
   renderChecklist();
@@ -95,9 +142,10 @@ function steps() {
   const w = ME.workspace, c = w.checklist || {};
   return [
     { k: 'ws', t: 'Create your workspace', done: true },
-    { k: 'read', t: 'Read your website', done: w.pages.length > 0, tab: 'knowledge' },
+    { k: 'read', t: w.website ? 'Read your website' : 'Learn your business', done: w.pages.length > 0, tab: 'knowledge' },
     { k: 'asked', t: 'Ask a question', done: !!c.asked, tab: 'home' },
     { k: 'talk', t: 'Talk to your agent', done: !!c.talk, tab: 'agent' },
+    { k: 'voice', t: 'Pick a voice', done: !!c.voice, tab: 'agent' },
     { k: 'custom', t: 'Review your agent settings', done: !!c.custom, tab: 'agent' },
     { k: 'share', t: 'Share your agent', done: !!c.share, tab: 'share' },
     { k: 'phone', t: 'Add a phone number', lock: true },
@@ -114,58 +162,128 @@ async function mark(key) { if (!ME.workspace.checklist[key]) { ME.workspace.chec
 
 function statusBadge(w) {
   if (w.status === 'reading') return `<span class="status busy">⏳ Reading your website…</span>`;
-  if (w.status === 'creating-agent') return `<span class="status busy">⏳ Creating your voice agent…</span>`;
-  if (w.status === 'error') return `<span class="status err">⚠ ${esc(w.error || 'Error')}</span>`;
+  if (w.status === 'creating-agent') return `<span class="status busy">⏳ Building your voice agent…</span>`;
+  if (w.status === 'error' || w.error) return `<span class="status err">⚠ ${esc(w.error || 'Error')}</span>`;
   return `<span class="status">● Agent ready</span>`;
 }
-function header(title, sub) {
-  return `<div class="top"><div><h2 style="font-size:28px;margin:0">${title}</h2><p class="muted" style="margin:4px 0 0">${sub}</p></div>${statusBadge(ME.workspace)}</div>`;
+function header(title, sub, right = '') {
+  return `<div class="top"><div><h2 style="font-size:28px;margin:0">${title}</h2><p class="muted" style="margin:4px 0 0">${sub}</p></div><div style="display:flex;gap:10px;align-items:center">${right}${statusBadge(ME.workspace)}</div></div>`;
 }
+const opts = (obj, sel) => Object.entries(obj).map(([k, v]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(v)}</option>`).join('');
+const chatBubbles = list => list.map(m => `<div class="msg ${m.r}">${esc(m.t)}${m.src?.length ? `<div class="src">Source: ${m.src.map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>`).join(' · ')}</div>` : ''}</div>`).join('');
 
 // ---------- tabs ----------
 const TABS = {
   home() {
     const w = ME.workspace;
     if (!CHAT.length) CHAT.push({ r: 'a', t: w.pages.length
-      ? `Hi ${ME.user.name.split(' ')[0]}! I've read ${w.pages.length} pages of ${w.website}. Ask me anything about ${w.company}, and your voice agent will answer callers the same way.`
-      : `Hi ${ME.user.name.split(' ')[0]}! I'm reading ${w.website} right now. This takes about 30 seconds…` });
-    return header('Leanova Assistant', `Ask questions. Answers come from ${esc(w.company)}'s website.`) + `
+      ? `Hi ${ME.user.name.split(' ')[0]}! I've learned about ${w.company}${w.website ? ` from ${w.pages.length} pages of ${w.website}` : ''}. Ask me anything, and your voice agent will answer callers the same way.`
+      : `Hi ${ME.user.name.split(' ')[0]}! I'm reading about ${w.company} right now. This takes about 30 seconds…` });
+    return header('Leanova Assistant', `Ask questions. Answers come from what ${esc(w.agentName)} knows about ${esc(w.company)}.`) + `
       <div class="chat"><div class="chat-log" id="log"></div>
-      <div style="padding:0 14px"><div class="chips">${['What services do you offer?', 'What are your timings?', 'How can I contact you?', 'Where are you located?', 'What are your prices?'].map(q => `<button class="chip">${q}</button>`).join('')}</div></div>
+      <div style="padding:0 14px"><div class="chips">${quickQs().map(q => `<button class="chip">${q}</button>`).join('')}</div></div>
       <form class="chat-in" id="ask"><input id="q" placeholder="Ask anything about ${esc(w.company)}…" autocomplete="off"><button class="btn btn-dark">Ask</button></form></div>`;
   },
   agent() {
-    const w = ME.workspace;
-    const voice = ME.voiceEnabled && w.agentId
-      ? `<div class="talk-box" style="padding:20px 0"><h3>Talk to ${esc(w.agentName)}</h3><p class="muted">Start a call and speak, just like a caller would.</p><div id="call-here"></div></div>`
-      : `<div class="talk-box"><div class="orb" style="filter:grayscale(1)"></div><h3>Voice is not switched on yet</h3><p class="muted">${ME.voiceEnabled ? 'Your agent is being created. Refresh in a few seconds.' : 'The Leanova admin needs to add the ElevenLabs API key. Your agent settings below are saved and go live as soon as voice is on.'}</p></div>`;
-    return header('Your agent', `${esc(w.agentName)} · AI receptionist for ${esc(w.company)} · ${esc(w.industryLabel)}`) + `
-      <div class="grid2"><div class="card">${voice}</div>
-      <form class="card" id="agent-form"><h3>Agent settings</h3><div class="form-msg" id="amsg"></div>
-        <div class="field"><label>Agent name</label><input name="agentName" required maxlength="30" value="${esc(w.agentName)}"></div>
-        <div class="field"><label>Industry</label><select name="industry">${industryOptions(w.industry)}</select></div>
-        <div class="field"><label>Greeting</label><small class="muted" style="display:block;margin:-2px 0 6px">The first thing your agent says when someone calls or chats. We wrote one for you. Change it only if you want to.</small><textarea name="firstMessage" required maxlength="300">${esc(w.firstMessage)}</textarea></div>
-        <div class="field"><label>Extra instructions</label><textarea name="extraInstructions" placeholder="e.g. Always offer the 10% first-visit discount.">${esc(w.extraInstructions)}</textarea></div>
-        <h3 style="margin-top:22px">Business details</h3>
-        <p class="muted" style="font-size:14px;margin-top:-4px">Your agent uses these to answer the most common questions. We filled in what we found on your website. Check and correct them.</p>
+    const w = ME.workspace, g = w.goalInfo || {};
+    const voiceName = w.voiceName || 'Standard voice';
+    return header(esc(w.agentName), `AI receptionist for ${esc(w.company)} · ${esc(w.industryLabel)}`) + `
+    <div class="agent-grid"><form id="agent-form" novalidate>
+      <div class="form-msg" id="amsg"></div>
+      <div class="sec" style="padding:18px 20px"><h3 style="margin-bottom:14px">Agent details</h3>
+        <div class="row3">
+          <div class="field"><label>Agent name</label><input name="agentName" required maxlength="30" value="${esc(w.agentName)}"></div>
+          <div class="field"><label>Business type</label><select name="industry">${opts(Object.fromEntries(Object.entries(CFG.industries).map(([k, v]) => [k, v.icon + ' ' + v.label])), w.industry)}</select></div>
+          <div class="field"><label>Language</label><select name="language">${opts(CFG.languages, w.language || 'en')}</select></div>
+        </div>
+        <div class="row2">
+          <div class="field" style="margin:0"><label>Voice</label><button type="button" class="pick" id="pick-voice"><span>🎙️ ${esc(voiceName)}</span><em>Change</em></button></div>
+          <div class="field" style="margin:0"><label>Use case (template)</label><button type="button" class="pick" id="pick-goal"><span>${g.icon || ''} ${esc(g.title || 'Choose')}</span><em>Change</em></button></div>
+        </div>
+      </div>
+
+      <details class="sec" open><summary>Welcome message <small>What ${esc(w.agentName)} says first</small></summary><div class="in">
+        <div class="radio-row"><label><input type="radio" name="speaksFirst" value="true" ${w.speaksFirst !== false ? 'checked' : ''}> Agent speaks first</label>
+          <label><input type="radio" name="speaksFirst" value="false" ${w.speaksFirst === false ? 'checked' : ''}> Caller speaks first</label></div>
+        <div class="field" style="margin:0"><textarea name="firstMessage" required maxlength="300" style="min-height:70px">${esc(w.firstMessage)}</textarea></div>
+      </div></details>
+
+      <details class="sec" open><summary>Agent handbook ${w.handbookCustom ? '<span class="badge">Edited</span>' : ''}<small>The instructions ${esc(w.agentName)} follows on every call</small></summary><div class="in">
+        <p class="muted" style="font-size:14px;margin-top:0">We wrote this from your use case. Edit anything: the call flow, rules or tone. Your business details, knowledge base and website are added automatically.</p>
+        <div class="field"><textarea name="handbook" class="hb">${esc(w.handbook || '')}</textarea></div>
+        <button type="button" class="btn btn-line btn-sm" id="reset-hb">↺ Reset to template</button>
+        <div class="field" style="margin-top:16px"><label>Extra instructions (optional)</label><textarea name="extraInstructions" style="min-height:70px" placeholder="e.g. Always mention our 10% first-visit discount.">${esc(w.extraInstructions || '')}</textarea></div>
+      </div></details>
+
+      <details class="sec"><summary>Business details <small>Timings, phone, email, address</small></summary><div class="in">
+        <p class="muted" style="font-size:14px;margin-top:0">Used for the most common questions. We filled in what we found. Check and correct them.</p>
         <div class="field"><label>Opening hours</label><input name="hours" value="${esc(w.details?.hours || w.facts?.hours || '')}" placeholder="${esc(w.defaultHours)}">
-          ${!w.details?.hours && !w.facts?.hours ? '<small class="muted">Not found on your website, so the agent says the standard hours shown above. Type your real hours to change them.</small>' : ''}</div>
+          ${!w.details?.hours && !w.facts?.hours ? '<small class="muted">Not found, so the agent says the standard hours shown above. Type your real hours to change them.</small>' : ''}</div>
         <div class="row2"><div class="field"><label>Phone</label><input name="phone" type="tel" value="${esc(w.details?.phone || w.facts?.phones?.[0] || '')}" placeholder="+91 98765 43210"></div>
           <div class="field"><label>Email</label><input name="email" type="email" value="${esc(w.details?.email || w.facts?.emails?.[0] || '')}" placeholder="hello@company.com"></div></div>
-        <div class="field"><label>Address</label><textarea name="address" style="min-height:70px" placeholder="Office address">${esc(w.details?.address || w.facts?.address || '')}</textarea></div>
-        <button class="btn btn-dark" id="asave">Save changes</button></form></div>`;
+        <div class="field" style="margin:0"><label>Address</label><textarea name="address" style="min-height:60px" placeholder="Full address with landmark">${esc(w.details?.address || w.facts?.address || '')}</textarea></div>
+      </div></details>
+
+      <details class="sec"><summary>Knowledge base <small>${w.pages.filter(p => p.url).length} website pages · ${(w.knowledge || []).length} added items</small></summary><div class="in">
+        <p style="margin:0">Add your menu, price list, FAQs or other pages so ${esc(w.agentName)} can answer more questions.</p>
+        <a class="btn btn-line btn-sm" href="#knowledge" style="margin-top:12px">Manage knowledge base →</a>
+      </div></details>
+
+      <details class="sec"><summary>Details to collect <small>Pulled out of every call for you</small></summary><div class="in">
+        <p class="muted" style="font-size:14px;margin-top:0">After each call you get a summary plus these details, ready for follow-up.</p>
+        <div id="fields"></div>
+        <button type="button" class="btn btn-line btn-sm" id="add-field">+ Add a detail</button>
+        <small class="ferr" id="collect-err" style="display:block;color:#DC2626;margin-top:5px;font-weight:600"></small>
+      </div></details>
+
+      <details class="sec"><summary>Call settings <small>Call length</small></summary><div class="in">
+        <div class="field" style="max-width:260px;margin:0"><label>Maximum call length</label><select name="maxCall">${opts({ 300: '5 minutes', 600: '10 minutes', 900: '15 minutes', 1800: '30 minutes' }, String(w.maxCall || 600))}</select></div>
+      </div></details>
+
+      <details class="sec"><summary>Functions <small>What ${esc(w.agentName)} can do during a call</small></summary><div class="in">
+        <div class="fn"><div><b>End call</b><br><small>Hangs up politely when the caller is done</small></div><span class="status">On</span></div>
+        <div class="fn"><div><b>Take messages and bookings</b><br><small>Collects the details above and shows them in Conversations</small></div><span class="status">On</span></div>
+        <div class="fn"><div><b>Transfer to staff</b><br><small>Forward the call to your team's number</small></div><span class="muted">🔒 With phone number</span></div>
+        <div class="fn"><div><b>Book in your calendar</b><br><small>Google Calendar, Calendly, Cal.com</small></div><span class="muted">🔒 Growth plan</span></div>
+        <div class="fn"><div><b>Send SMS / WhatsApp</b><br><small>Send a booking confirmation to the caller</small></div><span class="muted">🔒 Growth plan</span></div>
+        <div class="fn"><div><b>Send leads to your CRM</b><br><small>HubSpot, Zoho CRM, Salesforce, Google Sheets</small></div><span class="muted">🔒 Growth plan</span></div>
+      </div></details>
+
+      <div class="savebar"><button class="btn btn-dark" id="asave">Save changes</button><span class="muted" style="font-size:13px">Changes go live on your agent as soon as you save.</span></div>
+    </form>
+
+    <aside class="test"><div class="card" style="padding:18px">
+      <div class="tabs"><button type="button" data-t="voice" class="on">🎙️ Voice test</button><button type="button" data-t="chat">💬 Chat test</button></div>
+      <div id="t-voice">${ME.voiceEnabled && w.agentId
+        ? `<p class="muted" style="font-size:14px;margin-top:0">Start a call and speak like a caller would.</p><div id="call-here"></div>`
+        : `<div class="talk-box"><div class="orb" style="filter:grayscale(1)"></div><h3>Voice is not on yet</h3><p class="muted">${ME.voiceEnabled ? 'Your agent is being created. Refresh in a few seconds.' : 'The Leanova admin needs to add the ElevenLabs API key.'}</p></div>`}</div>
+      <div id="t-chat" hidden><div class="mini-chat"><div class="chat-log" id="tlog"></div>
+        <form class="chat-in" id="task" style="padding:10px 0 0"><input id="tq" placeholder="Type like a caller…" autocomplete="off"><button class="btn btn-dark btn-sm">Send</button></form></div></div>
+    </div></aside></div>`;
   },
   knowledge() {
-    const w = ME.workspace;
-    return header('Knowledge', `What your agent learned from ${esc(w.website)}`) + `
+    const w = ME.workspace, kb = w.knowledge || [];
+    return header('Knowledge base', `Everything ${esc(w.agentName)} knows about ${esc(w.company)}`) + `
+      <div class="grid2" style="align-items:start"><div>
+      <div class="card" style="margin-bottom:18px"><h3>Add knowledge</h3>
+        <div class="tabs"><button type="button" data-k="text" class="on">✍️ Text / FAQ</button><button type="button" data-k="url">🔗 Web page</button></div>
+        <form id="kf-text" novalidate><div class="field"><label>Title</label><input name="title" maxlength="100" placeholder="e.g. Menu, Price list, Parking, Refund policy"></div>
+          <div class="field"><label>Details</label><textarea name="text" style="min-height:160px" placeholder="Paste your menu, prices, FAQs or anything customers ask about."></textarea></div>
+          <button class="btn btn-dark btn-sm">Add to knowledge base</button></form>
+        <form id="kf-url" novalidate hidden><div class="field"><label>Page address</label><input name="url" placeholder="www.yourbusiness.com/menu"></div>
+          <button class="btn btn-dark btn-sm">Read this page</button></form>
+        <div class="form-msg" id="kmsg" style="margin:12px 0 0"></div></div>
+      <div class="card"><h3>Added by you (${kb.length})</h3>
+        ${kb.map(k => `<div class="kb-item"><div><b>${k.type === 'url' ? '🔗' : '✍️'} ${esc(k.title)}</b><br><small class="muted">${k.type === 'url' ? esc(k.url) : esc(k.text.slice(0, 120)) + (k.text.length > 120 ? '…' : '')}</small></div><button class="x" data-del="${k.id}" title="Remove">×</button></div>`).join('') || '<p class="muted">Nothing added yet. Add your menu, price list or FAQs.</p>'}
+      </div></div>
       <div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-        <div><h3 style="margin:0">${w.pages.length} pages read</h3><p class="muted" style="margin:0">Changed your website? Read it again to update the agent.</p></div>
-        <button class="btn btn-line btn-sm" id="rebuild">↻ Read website again</button></div>
-        ${w.pages.map(p => `<div class="page-row"><div><a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a><br><small>${esc(p.url)}</small>${p.desc ? `<p class="muted" style="margin:4px 0 0;font-size:14px">${esc(p.desc)}</p>` : ''}</div><small style="white-space:nowrap">${Math.round(p.chars / 100) / 10}k chars</small></div>`).join('') || '<p class="muted" style="margin-top:20px">Reading pages…</p>'}
-      </div><p class="muted" style="margin-top:14px">Want to add something that isn't on your website? Put it in <a href="#agent">Extra instructions</a>.</p>`;
+        <div><h3 style="margin:0">${w.website ? `${w.pages.length} website pages read` : 'Your business description'}</h3><p class="muted" style="margin:0">${w.website ? 'Changed your website? Read it again to update the agent.' : 'From when you signed up.'}</p></div>
+        ${w.website ? '<button class="btn btn-line btn-sm" id="rebuild">↻ Read website again</button>' : ''}</div>
+        ${w.pages.map(p => `<div class="page-row"><div>${p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.title)}</a><br><small>${esc(p.url)}</small>` : `<b>${esc(p.title)}</b>`}${p.desc ? `<p class="muted" style="margin:4px 0 0;font-size:14px">${esc(p.desc)}</p>` : ''}</div><small style="white-space:nowrap">${Math.round(p.chars / 100) / 10}k chars</small></div>`).join('') || '<p class="muted" style="margin-top:20px">Reading pages…</p>'}
+      </div></div>`;
   },
   calls() {
-    return header('Conversations', 'Every conversation with your agent, with transcript and summary.') + `<div class="card" id="calls-box"><p class="muted">Loading…</p></div>`;
+    return header('Conversations', 'Every conversation with your agent: transcript, summary and the details collected.') + `<div class="card" id="calls-box"><p class="muted">Loading…</p></div>`;
   },
   share() {
     const w = ME.workspace, link = `${location.origin}/talk/${w.id}`;
@@ -177,59 +295,186 @@ const TABS = {
       <div class="card"><h3>🔒 Phone number</h3><p class="muted" style="margin:0">Connect a real phone number so the agent answers calls. Available on the Growth plan. <a href="/demo">Talk to us</a>.</p></div>`;
   },
 };
+function quickQs() {
+  const k = ME.workspace.goal;
+  const extra = { reservations: 'Can I book a table for 4 tonight?', orders: 'I want to order food for delivery', appointments: 'I want to book an appointment', leads: 'I need a quote', support: 'I have a problem with my order' }[k];
+  return ['What services do you offer?', 'What are your timings?', 'How can I contact you?', 'Where are you located?', ...(extra ? [extra] : ['What are your prices?'])];
+}
+
+// ---------- asking the agent (AI chat, with quick answers as backup) ----------
+async function askAgent(q) {
+  if (ME.voiceEnabled && ME.workspace.agentId && ME.workspace.status === 'ready') {
+    try { const t = await aiAsk(q); mark('asked'); return { t }; } catch (e) { console.warn('AI chat unavailable, using quick answers:', e); }
+  }
+  try { const a = await api('/api/ask', { method: 'POST', body: JSON.stringify({ question: q }) }); mark('asked'); return { t: a.answer, src: a.sources }; }
+  catch (e) { return { t: e.message }; }
+}
+function wireChat(list, logEl, formEl, inputEl) {
+  const draw = () => { logEl.innerHTML = chatBubbles(list); logEl.scrollTop = logEl.scrollHeight; };
+  draw();
+  const ask = async q => {
+    if (!q.trim()) return;
+    list.push({ r: 'u', t: q }); list.push({ r: 'a', t: 'Typing…' }); draw();
+    const i = list.length - 1;
+    list[i] = { r: 'a', ...(await askAgent(q)) }; draw();
+  };
+  formEl.onsubmit = e => { e.preventDefault(); ask(inputEl.value); inputEl.value = ''; };
+  return ask;
+}
 
 // ---------- tab wiring ----------
 function bind() {
   if (TAB === 'home') {
-    const log = $('#log');
-    const draw = () => {
-      log.innerHTML = CHAT.map(m => `<div class="msg ${m.r}">${esc(m.t)}${m.src?.length ? `<div class="src">Source: ${m.src.map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.title)}</a>`).join(' · ')}</div>` : ''}</div>`).join('');
-      log.scrollTop = log.scrollHeight;
-    };
-    draw();
-    const ask = async q => {
-      if (!q.trim()) return;
-      CHAT.push({ r: 'u', t: q }); CHAT.push({ r: 'a', t: 'Typing…' }); draw();
-      const i = CHAT.length - 1;
-      let done = false;
-      if (ME.voiceEnabled && ME.workspace.agentId && ME.workspace.status === 'ready') {
-        try { CHAT[i] = { r: 'a', t: await aiAsk(q) }; done = true; mark('asked'); }
-        catch (e) { console.warn('AI chat unavailable, using quick answers:', e); }
-      }
-      if (!done) {
-        try { const a = await api('/api/ask', { method: 'POST', body: JSON.stringify({ question: q }) }); CHAT[i] = { r: 'a', t: a.answer, src: a.sources }; mark('asked'); }
-        catch (e) { CHAT[i] = { r: 'a', t: e.message }; }
-      }
-      draw();
-    };
-    $('#ask').onsubmit = e => { e.preventDefault(); ask($('#q').value); $('#q').value = ''; };
+    const ask = wireChat(CHAT, $('#log'), $('#ask'), $('#q'));
     document.querySelectorAll('.chip').forEach(c => (c.onclick = () => ask(c.textContent)));
   }
-  if (TAB === 'agent') {
-    if (ME.voiceEnabled && ME.workspace.agentId) {
-      const el = LeanovaCall.mount({ agentId: ME.workspace.agentId, name: ME.workspace.agentName, inline: $('#call-here') });
-      el.addEventListener('lnc:start', () => mark('talk'));
-    }
-    $('#agent-form').onsubmit = async e => {
-      e.preventDefault(); const b = $('#asave'), m = $('#amsg'); m.className = 'form-msg';
-      if (!validateForm(e.target)) return;
-      b.disabled = true; b.textContent = 'Saving…';
-      try {
-        const r = await api('/api/workspace/agent', { method: 'PATCH', body: JSON.stringify(Object.fromEntries(new FormData(e.target))) });
-        ME.workspace = r.workspace; mark('custom');
-        if (TC) { TC.endSession().catch(() => {}); TC = null; } // next chat uses the new settings m.className = 'form-msg ok'; m.textContent = 'Saved. Your agent now uses these settings.';
-      } catch (err) { if (err.field) fieldError(e.target, err.field, err.message); else { m.className = 'form-msg err'; m.textContent = err.message; } }
-      b.disabled = false; b.textContent = 'Save changes';
-    };
-  }
-  if (TAB === 'knowledge') {
-    $('#rebuild').onclick = async () => { await api('/api/workspace/rebuild', { method: 'POST' }); ME.workspace.status = 'reading'; show(); poll(); };
-  }
+  if (TAB === 'agent') bindAgent();
+  if (TAB === 'knowledge') bindKnowledge();
   if (TAB === 'calls') loadCalls();
-  if (TAB === 'share') {
-    $('#copy').onclick = () => { navigator.clipboard.writeText($('#plink').value); $('#copy').textContent = 'Copied!'; mark('share'); };
+  if (TAB === 'share') $('#copy').onclick = () => { navigator.clipboard.writeText($('#plink').value); $('#copy').textContent = 'Copied!'; mark('share'); };
+}
+
+let FIELDS = [];
+function drawFields() {
+  $('#fields').innerHTML = FIELDS.map((f, i) => `<div class="frow"><input data-i="${i}" data-k="key" value="${esc(f.key.replace(/_/g, ' '))}" placeholder="name, e.g. party size"><input data-i="${i}" data-k="desc" value="${esc(f.desc)}" placeholder="What it means, e.g. Number of guests"><button type="button" class="x" data-rm="${i}" title="Remove">×</button></div>`).join('') || '<p class="muted" style="font-size:14px">No details. The agent will only answer questions.</p>';
+  $('#fields').querySelectorAll('input').forEach(inp => (inp.oninput = () => { FIELDS[inp.dataset.i][inp.dataset.k] = inp.value; }));
+  $('#fields').querySelectorAll('[data-rm]').forEach(b => (b.onclick = () => { FIELDS.splice(+b.dataset.rm, 1); drawFields(); }));
+}
+function bindAgent() {
+  const w = ME.workspace, form = $('#agent-form');
+  if (ME.voiceEnabled && w.agentId) {
+    const el = LeanovaCall.mount({ agentId: w.agentId, name: w.agentName, inline: $('#call-here') });
+    el.addEventListener('lnc:start', () => mark('talk'));
+  }
+  document.querySelectorAll('.test .tabs button').forEach(b => (b.onclick = () => {
+    document.querySelectorAll('.test .tabs button').forEach(x => x.classList.toggle('on', x === b));
+    $('#t-voice').hidden = b.dataset.t !== 'voice'; $('#t-chat').hidden = b.dataset.t !== 'chat';
+  }));
+  if (!TCHAT.length) TCHAT.push({ r: 'a', t: w.firstMessage });
+  wireChat(TCHAT, $('#tlog'), $('#task'), $('#tq'));
+  FIELDS = (w.collect || []).map(f => ({ ...f }));
+  drawFields();
+  $('#add-field').onclick = () => { FIELDS.push({ key: '', desc: '' }); drawFields(); $('#fields').querySelector(`[data-i="${FIELDS.length - 1}"]`).focus(); };
+  $('#pick-voice').onclick = voiceModal;
+  $('#pick-goal').onclick = goalModal;
+  $('#reset-hb').onclick = async () => {
+    if (!confirm('Replace the handbook with the template for your use case? Your edits to it will be lost.')) return;
+    await save({ resetHandbook: true }, 'Handbook reset to the template.');
+  };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    $('#collect-err').textContent = '';
+    if (!validateForm(form)) { form.querySelectorAll('details').forEach(d => { if (d.querySelector('.ferr:not(:empty)')) d.open = true; }); return; }
+    const bad = FIELDS.find(f => !f.key.trim() || !f.desc.trim());
+    if (bad) { $('#collect-err').textContent = 'Each detail needs a name and a short description.'; $('#collect-err').closest('details').open = true; return; }
+    const data = Object.fromEntries(new FormData(form));
+    data.speaksFirst = data.speaksFirst !== 'false';
+    data.collect = FIELDS;
+    await save(data, 'Saved. Your agent now uses these settings.');
+  };
+}
+async function save(body, okText) {
+  const b = $('#asave'), m = $('#amsg'), form = $('#agent-form');
+  m.className = 'form-msg'; b.disabled = true; b.textContent = 'Saving…';
+  try {
+    const r = await api('/api/workspace/agent', { method: 'PATCH', body: JSON.stringify(body) });
+    ME.workspace = r.workspace; mark('custom');
+    if (TC) { TC.endSession().catch(() => {}); TC = null; } // next chat uses the new settings
+    TCHAT = []; show();
+    const m2 = $('#amsg'); m2.className = 'form-msg ok'; m2.textContent = okText; m2.scrollIntoView({ block: 'center' });
+    return true;
+  } catch (err) {
+    if (err.field === 'collect') { $('#collect-err').textContent = err.message; $('#collect-err').closest('details').open = true; }
+    else if (err.field && form.querySelector(`[name="${err.field}"]`)) { const d = form.querySelector(`[name="${err.field}"]`).closest('details'); if (d) d.open = true; fieldError(form, err.field, err.message); }
+    else { m.className = 'form-msg err'; m.textContent = err.message; m.scrollIntoView({ block: 'center' }); }
+    b.disabled = false; b.textContent = 'Save changes';
+    return false;
   }
 }
+
+// ---------- pickers ----------
+function modal(title, body, foot) {
+  $('#modal').innerHTML = `<div class="modal"><div class="box"><header><h3>${title}</h3><button class="x" id="mclose" style="width:34px;height:34px">×</button></header><div class="body">${body}</div><footer>${foot}</footer></div></div>`;
+  const close = () => { AUDIO?.pause(); $('#modal').innerHTML = ''; };
+  $('#mclose').onclick = close;
+  $('#modal .modal').onclick = e => { if (e.target.classList.contains('modal')) close(); };
+  return close;
+}
+let AUDIO = null, VOICES = null;
+async function voiceModal() {
+  if (!ME.voiceEnabled) return alert('Voices are available once the Leanova admin switches voice on.');
+  const close = modal('Choose a voice', '<p class="muted">Loading voices…</p>', '');
+  try { VOICES = VOICES || await api('/api/voices'); } catch (e) { $('#modal .body').innerHTML = `<p class="form-msg err" style="display:block">${esc(e.message)}</p>`; return; }
+  let sel = ME.workspace.voiceId || VOICES.selected;
+  const list = VOICES.voices;
+  const uniq = k => [...new Set(list.map(v => v[k]).filter(Boolean))].sort();
+  $('#modal .body').innerHTML = `<div class="row3" style="margin-bottom:14px"><select id="vg"><option value="">All genders</option>${uniq('gender').map(x => `<option>${esc(x)}</option>`).join('')}</select>
+    <select id="va"><option value="">All accents</option>${uniq('accent').map(x => `<option>${esc(x)}</option>`).join('')}</select><input id="vs" placeholder="Search voices"></div><div class="vgrid" id="vgrid"></div>`;
+  $('#modal footer').innerHTML = `<span class="muted" style="margin-right:auto;font-size:13px">Press ▶ to hear a voice.</span><button class="btn btn-line btn-sm" id="vcancel">Cancel</button><button class="btn btn-dark btn-sm" id="vuse">Use this voice</button>`;
+  const draw = () => {
+    const g = $('#vg').value, a = $('#va').value, s = $('#vs').value.toLowerCase();
+    $('#vgrid').innerHTML = list.filter(v => (!g || v.gender === g) && (!a || v.accent === a) && (!s || (v.name + ' ' + v.desc).toLowerCase().includes(s)))
+      .map(v => `<div class="v ${v.id === sel ? 'on' : ''}" data-id="${v.id}"><button type="button" class="play" data-p="${esc(v.preview)}" title="Play">▶</button><div><b>${esc(v.name)}</b><small>${esc([v.gender, v.accent, v.age].filter(Boolean).join(' · '))}</small><small>${esc(v.desc)}</small></div></div>`).join('') || '<p class="muted">No voices match.</p>';
+    $('#vgrid').querySelectorAll('.v').forEach(el => (el.onclick = () => { sel = el.dataset.id; draw(); }));
+    $('#vgrid').querySelectorAll('.play').forEach(p => (p.onclick = e => {
+      e.stopPropagation(); AUDIO?.pause();
+      if (p.dataset.p) { AUDIO = new Audio(p.dataset.p); AUDIO.play().catch(() => {}); }
+    }));
+  };
+  ['vg', 'va', 'vs'].forEach(i => ($('#' + i).oninput = draw));
+  draw();
+  $('#vcancel').onclick = close;
+  $('#vuse').onclick = async () => {
+    $('#vuse').disabled = true; $('#vuse').textContent = 'Saving…';
+    close();
+    if (await save({ voiceId: sel }, `Voice changed to ${list.find(v => v.id === sel)?.name || 'the new voice'}.`)) mark('voice');
+  };
+}
+function goalModal() {
+  const w = ME.workspace;
+  let sel = w.goal;
+  const close = modal('Choose a use case', `<p class="muted" style="margin-top:0">Templates for ${esc(w.industryLabel)}. Picking one rewrites the call flow in the handbook and the details to collect.</p><div class="tgrid" id="tgrid"></div>`,
+    `<button class="btn btn-line btn-sm" id="gcancel">Cancel</button><button class="btn btn-dark btn-sm" id="guse">Use this template</button>`);
+  const draw = () => {
+    $('#tgrid').innerHTML = (w.allGoals || w.goals).map(g => `<div class="t ${g.key === sel ? 'on' : ''}" data-k="${g.key}"><span style="font-size:22px">${g.icon}</span>${g.recommended ? '<span class="rec">Recommended</span>' : ''}<b>${esc(g.title)}</b><small>${esc(g.desc)}</small></div>`).join('');
+    $('#tgrid').querySelectorAll('.t').forEach(el => (el.onclick = () => { sel = el.dataset.k; draw(); }));
+  };
+  draw();
+  $('#gcancel').onclick = close;
+  $('#guse').onclick = async () => {
+    if (sel === w.goal && !w.handbookCustom) return close();
+    if (w.handbookCustom && !confirm('This replaces your edited handbook with the new template. Continue?')) return;
+    close();
+    await save({ goal: sel, resetHandbook: true }, 'Template applied. Check the handbook and details to collect.');
+  };
+}
+
+// ---------- knowledge ----------
+function bindKnowledge() {
+  const msg = $('#kmsg');
+  document.querySelectorAll('[data-k]').forEach(b => (b.onclick = () => {
+    document.querySelectorAll('[data-k]').forEach(x => x.classList.toggle('on', x === b));
+    $('#kf-text').hidden = b.dataset.k !== 'text'; $('#kf-url').hidden = b.dataset.k !== 'url'; msg.className = 'form-msg';
+  }));
+  const submit = (form, type) => form.onsubmit = async e => {
+    e.preventDefault(); msg.className = 'form-msg';
+    const body = { type, ...Object.fromEntries(new FormData(form)) };
+    if (type === 'text' && (body.title.trim().length < 2)) return fieldError(form, 'title', 'Please give it a short title, like "Menu".');
+    if (type === 'text' && (body.text.trim().length < 10)) return fieldError(form, 'text', 'Please add the details (at least 10 characters).');
+    if (type === 'url' && RULES.website(body.url.trim())) return fieldError(form, 'url', RULES.website(body.url.trim()));
+    const btn = form.querySelector('button'); btn.disabled = true; btn.textContent = type === 'url' ? 'Reading page…' : 'Adding…';
+    try { const r = await api('/api/workspace/knowledge', { method: 'POST', body: JSON.stringify(body) }); ME.workspace = r.workspace; show(); const m = $('#kmsg'); m.className = 'form-msg ok'; m.textContent = 'Added. Your agent knows this now.'; }
+    catch (err) { if (err.field) fieldError(form, err.field, err.message); else { msg.className = 'form-msg err'; msg.textContent = err.message; } btn.disabled = false; btn.textContent = type === 'url' ? 'Read this page' : 'Add to knowledge base'; }
+  };
+  submit($('#kf-text'), 'text'); submit($('#kf-url'), 'url');
+  document.querySelectorAll('[data-del]').forEach(b => (b.onclick = async () => {
+    if (!confirm('Remove this from the knowledge base?')) return;
+    const r = await api('/api/workspace/knowledge/' + encodeURIComponent(b.dataset.del), { method: 'DELETE' }); ME.workspace = r.workspace; show();
+  }));
+  const rb = $('#rebuild');
+  if (rb) rb.onclick = async () => { await api('/api/workspace/rebuild', { method: 'POST' }); ME.workspace.status = 'reading'; show(); poll(); };
+}
+
 // ---------- AI text chat with the same ElevenLabs agent (no microphone needed) ----------
 let TC = null, TC_AGENT = null, waiters = [], greeted = false;
 async function aiConv() {
@@ -238,7 +483,7 @@ async function aiConv() {
   if (TC) { try { await TC.endSession(); } catch {} TC = null; }
   const { Conversation } = await import('https://cdn.jsdelivr.net/npm/@elevenlabs/client/+esm');
   let gotGreeting; const greeting = new Promise(r => (gotGreeting = r));
-  greeted = false;
+  greeted = ME.workspace.speaksFirst === false;
   TC = await Conversation.startSession({
     agentId, textOnly: true,
     onMessage: m => {
@@ -250,7 +495,7 @@ async function aiConv() {
     onError: e => console.warn('chat error', e),
   });
   TC_AGENT = agentId;
-  await Promise.race([greeting, new Promise(r => setTimeout(r, 4000))]);
+  if (!greeted) await Promise.race([greeting, new Promise(r => setTimeout(r, 4000))]);
   greeted = true;
   return TC;
 }
@@ -264,6 +509,7 @@ async function aiAsk(q) {
   });
 }
 
+// ---------- conversations ----------
 async function loadCalls() {
   const box = $('#calls-box');
   if (!ME.voiceEnabled || !ME.workspace.agentId) { box.innerHTML = '<p class="muted">Conversations appear here once voice is switched on and someone talks to your agent.</p>'; return; }
@@ -280,8 +526,10 @@ async function openCall(id) {
   const tx = $('#tx'); tx.innerHTML = '<p class="muted">Loading transcript…</p>';
   const c = await api('/api/conversations/' + encodeURIComponent(id));
   const sum = c.analysis?.transcript_summary;
+  const data = Object.entries(c.analysis?.data_collection_results || {}).filter(([, v]) => v && v.value !== null && v.value !== undefined && v.value !== '');
   tx.innerHTML = `<div style="margin-top:20px">${sum ? `<div class="note" style="background:var(--brand-l);border-color:#99F6E4;color:var(--brand-d)"><b>Summary:</b> ${esc(sum)}</div>` : ''}
-    ${(c.transcript || []).filter(m => m.message).map(m => `<div class="msg ${m.role === 'user' ? 'u' : 'a'}">${esc(m.message)}</div>`).join('')}</div>`;
+    ${data.length ? `<h3>Details collected</h3><table style="margin-bottom:18px"><tbody>${data.map(([k, v]) => `<tr><th style="width:220px">${esc(k.replace(/_/g, ' '))}</th><td>${esc(v.value)}</td></tr>`).join('')}</tbody></table>` : ''}
+    <h3>Transcript</h3>${(c.transcript || []).filter(m => m.message).map(m => `<div class="msg ${m.role === 'user' ? 'u' : 'a'}">${esc(m.message)}</div>`).join('')}</div>`;
 }
 
 function show() {
@@ -298,14 +546,14 @@ async function poll() {
     await load();
     if (ME.workspace.pages.length !== before || !['reading', 'creating-agent'].includes(ME.workspace.status)) {
       if (TAB === 'home' && CHAT.length === 1) CHAT = [];
-      show();
+      if (TAB !== 'agent') show();
     }
   }
   polling = false;
 }
 window.addEventListener('hashchange', show);
 $('#logout').onclick = async e => { e.preventDefault(); await api('/api/logout', { method: 'POST' }); location.href = '/'; };
-load().then(() => { show(); poll(); });
+Promise.all([fetch('/api/config').then(r => r.json()), load()]).then(([c]) => { CFG = c; show(); poll(); });
 </script>
 </body>
 </html>

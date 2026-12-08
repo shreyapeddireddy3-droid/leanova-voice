@@ -130,6 +130,7 @@ const RULES = {
 function validateForm(form) {
   let first = null;
   form.querySelectorAll('input[name],textarea[name],select[name]').forEach(el => {
+    if (el.disabled || el.type === 'radio' || el.type === 'checkbox' || el.closest('[hidden]')) return;
     const v = el.value.trim(), rule = RULES[el.name];
     let err = '';
     if (!v) err = el.required ? 'This field is required.' : '';

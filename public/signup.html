@@ -4,6 +4,19 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Try for free — Leanova Voice</title>
 <link rel="stylesheet" href="/style.css">
+<style>
+  .stepper{display:flex;gap:8px;margin-bottom:22px}
+  .stepper i{flex:1;height:5px;border-radius:9px;background:var(--line)}.stepper i.on{background:var(--brand)}
+  .types{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .type{position:relative;border:1.5px solid var(--line);border-radius:12px;padding:12px 10px;cursor:pointer;display:flex;flex-direction:column;gap:4px;font-weight:700;font-size:13px;line-height:1.25;background:#fff;transition:.15s}
+  .type input{position:absolute;opacity:0;pointer-events:none}
+  .type span{font-size:22px}
+  .type:hover{border-color:var(--brand)}
+  .type:has(input:checked){border-color:var(--brand);background:var(--brand-l);box-shadow:0 0 0 3px var(--brand-l)}
+  .tick{display:flex;gap:8px;align-items:center;font-weight:600;font-size:14px;margin:-6px 0 14px;cursor:pointer}
+  .tick input{width:auto}
+  @media(max-width:520px){.types{grid-template-columns:repeat(2,1fr)}}
+</style>
 </head>
 <body>
 <div id="nav"></div>
@@ -12,48 +25,96 @@
   <div class="split-left">
     <span class="eyebrow">Free trial · No card needed</span>
     <h1 style="font-size:clamp(34px,4.4vw,54px)">Your AI receptionist, ready in a minute.</h1>
-    <p style="font-size:18px">Add your website. Leanova reads it, learns your business and creates an agent that answers questions just like your front desk.</p>
+    <p style="font-size:18px">Hospitals, restaurants, factories, salons, shops: any business. Add your website (or just describe your business). Leanova learns it and builds an agent that answers like your front desk.</p>
     <ul class="checklist">
       <li>Reads your website automatically</li>
-      <li>Trained for your industry</li>
+      <li>No website? Just describe your business</li>
+      <li>Choose what it does: bookings, orders, enquiries…</li>
       <li>Talk to it by voice right away</li>
     </ul>
-    <div style="margin-top:28px;max-width:420px" id="scene"></div>
   </div>
   <div class="split-right">
-    <form id="f" novalidate data-strict="1">
-      <h2 style="font-size:28px">Create your free workspace</h2>
-      <p class="muted">Already have an account? <a href="/login">Log in</a></p>
-      <div class="form-msg" id="msg"></div>
-      <div class="field"><label>Your name <span class="req">*</span></label><input name="name" required autocomplete="name"></div>
-      <div class="field"><label>Work email <span class="req">*</span></label><input name="email" type="email" required autocomplete="email"></div>
-      <div class="field"><label>Password <span class="req">*</span></label><input name="password" type="password" minlength="8" required autocomplete="new-password" placeholder="At least 8 characters, with a letter and a number"></div>
-      <div class="field"><label>Company name <span class="req">*</span></label><input name="company" required autocomplete="organization"></div>
-      <div class="field"><label>Company website <span class="req">*</span></label><input name="website" required placeholder="www.yourcompany.com"></div>
-      <div class="field"><label>Industry <span class="req">*</span></label><select name="industry" id="ind"></select></div>
-      <button class="btn btn-dark" style="width:100%" id="btn">Create my AI receptionist →</button>
-      <p class="powered" style="margin-top:14px;text-align:center">Powered by <b>Leanova</b></p>
-    </form>
+    <div style="width:100%;max-width:560px">
+      <div class="stepper"><i class="on" id="s1"></i><i id="s2"></i><i></i></div>
+
+      <form id="f1" novalidate data-strict="1">
+        <h2 style="font-size:28px">Create your account</h2>
+        <p class="muted">Already have an account? <a href="/login">Log in</a></p>
+        <div class="form-msg" id="msg1"></div>
+        <div class="field"><label>Your name <span class="req">*</span></label><input name="name" required autocomplete="name"></div>
+        <div class="field"><label>Email <span class="req">*</span></label><input name="email" type="email" required autocomplete="email"></div>
+        <div class="field"><label>Password <span class="req">*</span></label><input name="password" type="password" minlength="8" required autocomplete="new-password" placeholder="At least 8 characters, with a letter and a number"></div>
+        <button class="btn btn-dark" style="width:100%">Continue →</button>
+        <p class="powered" style="margin-top:14px;text-align:center">Powered by <b>Leanova</b></p>
+      </form>
+
+      <form id="f2" novalidate hidden>
+        <h2 style="font-size:28px">Tell us about your business</h2>
+        <p class="muted">We'll set up your workspace for your type of business.</p>
+        <div class="form-msg" id="msg2"></div>
+        <div class="field"><label>Business name <span class="req">*</span></label><input name="company" required autocomplete="organization" placeholder="e.g. Spice Garden Restaurant"></div>
+        <div class="field"><label>What type of business is it? <span class="req">*</span></label><div class="types" id="types"></div><input type="hidden" name="industryCheck"></div>
+        <div class="field" id="web-field"><label>Business website <span class="req">*</span></label><input name="website" placeholder="www.yourbusiness.com"></div>
+        <label class="tick"><input type="checkbox" id="noweb"> I don't have a website</label>
+        <div class="field" id="about-field" hidden><label>Describe your business <span class="req">*</span></label>
+          <small class="muted" style="display:block;margin:-2px 0 6px">Your agent learns from this. Write what you offer, prices, timings, address and phone. You can add more later.</small>
+          <textarea name="about" style="min-height:150px" id="about"></textarea></div>
+        <div style="display:flex;gap:10px"><button type="button" class="btn btn-line" id="back">← Back</button>
+          <button class="btn btn-dark" style="flex:1" id="btn">Create my AI receptionist →</button></div>
+      </form>
+    </div>
   </div>
 </div>
 <script>
+  const $ = s => document.querySelector(s);
   const params = new URLSearchParams(location.search);
-  document.getElementById('ind').innerHTML = industryOptions(params.get('industry') || '');
-  const sc = () => { const k = document.getElementById('ind').value; document.getElementById('scene').innerHTML = domainScene(DOMAINS.find(d => d.key === k)); };
-  document.getElementById('ind').onchange = sc; sc();
-  liveCheck(document.getElementById('f'));
-  addPasswordToggle(document.getElementById('f'));
-  document.getElementById('f').onsubmit = async e => {
+  const EXAMPLES = {
+    restaurant: 'We are a family restaurant serving South Indian and North Indian food, veg and non-veg. Open every day 11:30 AM to 11 PM. Address: Road No. 12, Banjara Hills, Hyderabad. Phone: +91 98765 43210. Table booking for up to 40 guests, party hall available. Takeaway and home delivery within 5 km. Parking available.',
+    'salon-spa': 'Unisex salon offering haircuts (₹300+), hair colour, facials, bridal makeup and spa. Open Tuesday to Sunday, 10 AM to 8 PM, closed Monday. Address: ... Phone: ...',
+  };
+  let CFG = null;
+  fetch('/api/config').then(r => r.json()).then(c => {
+    CFG = c;
+    const pick = params.get('industry') || '';
+    $('#types').innerHTML = Object.entries(c.industries).map(([k, v]) => `<label class="type"><input type="radio" name="industry" value="${k}" ${k === pick ? 'checked' : ''}><span>${v.icon}</span>${esc(v.label)}</label>`).join('');
+    $('#types').onchange = () => { fieldError($('#f2'), 'industryCheck', ''); setExample(); };
+  });
+  const setExample = () => { const k = ($('#f2').industry || {}).value; $('#about').placeholder = EXAMPLES[k] || 'e.g. What you offer, your prices, opening hours, address, phone number, anything customers often ask.'; };
+  setExample();
+
+  liveCheck($('#f1')); addPasswordToggle($('#f1')); liveCheck($('#f2'));
+  const go = n => { $('#f1').hidden = n !== 1; $('#f2').hidden = n !== 2; $('#s2').classList.toggle('on', n === 2); window.scrollTo(0, 0); };
+  $('#f1').onsubmit = e => { e.preventDefault(); if (validateForm(e.target)) go(2); };
+  $('#back').onclick = () => go(1);
+  $('#noweb').onchange = () => {
+    const no = $('#noweb').checked;
+    $('#web-field').hidden = no; $('#about-field').hidden = !no;
+    $('#f2').website.required = !no; $('#about').required = no;
+    if (no) { fieldError($('#f2'), 'website', ''); $('#f2').website.dataset.remoteErr = ''; }
+  };
+  $('#f2').website.required = true;
+
+  $('#f2').onsubmit = async e => {
     e.preventDefault();
-    if (!validateForm(e.target)) return;
-    const msg = document.getElementById('msg'), btn = document.getElementById('btn');
-    msg.className = 'form-msg';
-    btn.disabled = true; btn.textContent = 'Checking your details…';
+    const f = e.target, no = $('#noweb').checked;
+    // hidden fields are not checked
+    const web = f.website; if (no) web.disabled = true; else $('#about').disabled = true;
+    let ok = validateForm(f);
+    web.disabled = false; $('#about').disabled = false;
+    const ind = (f.industry || {}).value;
+    if (!ind) { fieldError(f, 'industryCheck', 'Please choose your type of business.'); ok = false; }
+    if (no && $('#about').value.trim().length < 40) { fieldError(f, 'about', 'Please write a few lines (at least 40 characters): what you offer, timings, address and phone.'); ok = false; }
+    if (!ok) return;
+    const msg = $('#msg2'), btn = $('#btn');
+    msg.className = 'form-msg'; btn.disabled = true; btn.textContent = 'Checking your details…';
+    const body = { ...Object.fromEntries(new FormData($('#f1'))), company: f.company.value, industry: ind, noWebsite: no, website: no ? '' : web.value, about: no ? $('#about').value : '' };
     try {
-      await postJSON('/api/signup', Object.fromEntries(new FormData(e.target)));
-      location.href = '/app';
+      await postJSON('/api/signup', body);
+      location.href = '/setup';
     } catch (err) {
-      if (err.field) fieldError(e.target, err.field, err.message);
+      if (['name', 'email', 'password'].includes(err.field)) { go(1); fieldError($('#f1'), err.field, err.message); }
+      else if (err.field === 'industry') fieldError(f, 'industryCheck', err.message);
+      else if (err.field) fieldError(f, err.field, err.message);
       else { msg.className = 'form-msg err'; msg.textContent = err.message; }
       btn.disabled = false; btn.textContent = 'Create my AI receptionist →';
     }
