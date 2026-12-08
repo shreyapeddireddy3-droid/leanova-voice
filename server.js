@@ -292,7 +292,7 @@ function answerFromSite(ws, question) {
   const q = question.toLowerCase(), d = details(ws), co = ws.company;
   const src = d.contactPage ? [{ url: d.contactPage, title: 'Contact' }] : [];
   // small talk
-  if (/how (are|r) (you|u)|how('s| is) it going|how do you do|what'?s up|how are things/.test(q))
+  if (/\bhow (are|r) (you|u)\b|how('s| is) it going|how do you do|what'?s up|how are things/.test(q))
     return { answer: `I'm doing great, thank you for asking! 😊 How can I help you with ${co} today?`, sources: [] };
   if (/^\s*(thanks|thank you|thank u|thx|ty)\b/.test(q))
     return { answer: `You're welcome! Is there anything else I can help you with?`, sources: [] };
@@ -300,7 +300,7 @@ function answerFromSite(ws, question) {
     return { answer: `Thank you for contacting ${co}. Have a great day!`, sources: [] };
   if (/^\s*(ok|okay|cool|fine|great|nice|good|alright|sure)\W*$/.test(q))
     return { answer: `Great! Let me know if you have any other questions.`, sources: [] };
-  if (/who are you|your name|are you (a )?(bot|robot|human|real|ai)|what are you/.test(q))
+  if (/\bwho are you\b|\byour name\b|\bare you (a |an )?(bot|robot|human|real|ai)\b|\bwhat are you\b/.test(q))
     return { answer: `I'm ${ws.agentName || 'Ava'}, the AI assistant for ${co}${/leanova/i.test(co) ? '' : ', powered by Leanova'}. I can answer questions about our services, timings, location and contact details, or take a message for the team.`, sources: [] };
   if (/^\s*(hi|hello|hey|hii+|good (morning|afternoon|evening)|namaste|vanakkam)\b/.test(q))
     return { answer: `Hello! Welcome to ${co}. How can I help you today? You can ask about our services, timings, location or how to contact us.`, sources: [] };
