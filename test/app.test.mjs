@@ -270,3 +270,15 @@ test('provider sign-in is off unless configured', async () => {
   assert.equal(r.status, 302);
   assert.equal(r.headers.get('location'), '/login');
 });
+
+test('privacy policy and terms pages are public and linked from every page', async () => {
+  for (const [p, title] of [['/privacy', 'Privacy policy'], ['/terms', 'Terms of service']]) {
+    const r = await fetch(origin + p);
+    assert.equal(r.status, 200, p);
+    assert.match(await r.text(), new RegExp(`<h1>${title}</h1>`));
+  }
+  const common = await (await fetch(origin + '/common.js')).text();
+  assert.match(common, /href="\/privacy"/);
+  assert.match(common, /href="\/terms"/);
+  assert.match(await (await fetch(origin + '/signup')).text(), /you agree to our <a href="\/terms">/);
+});

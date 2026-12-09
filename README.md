@@ -69,5 +69,5 @@ One click, no password. Each product has its own separate login:
 - Run real calls (microphone, interruptions, end and reload) in Chrome, Safari and on a phone.
 - Run the tests against Postgres and test a restore.
 - Set up Azure App Service and Azure Database for PostgreSQL (see Hosting) and point the domain at it.
-- Email verification and password reset, demo-request notifications, privacy notice and data deletion.
+- Email verification and password reset, demo-request notifications, and self-service data deletion (privacy policy and terms are at /privacy and /terms; have them reviewed).
 - Booking, transfer and CRM actions do not exist yet: the agent only takes requests.
