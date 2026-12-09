@@ -19,7 +19,7 @@ function renderFooter() {
   if (!el) return;
   el.innerHTML = `<footer><div class="wrap"><div>${LOGO}<p class="muted" style="margin-top:10px">AI receptionists and voice agents for six industries.<br>Powered by Leanova.</p></div>
   <div><b>Solutions</b><br>${DOMAINS.map(d => `<a href="/#domains" style="text-decoration:none">${d.name}</a>`).join('<br>')}</div>
-  <div><b>Company</b><br><a href="/demo" style="text-decoration:none">Book a demo</a><br><a href="/signup" style="text-decoration:none">Try for free</a><br><a href="/login" style="text-decoration:none">Login</a></div>
+  <div><b>Company</b><br><a href="/demo" style="text-decoration:none">Book a demo</a><br><a href="/signup" style="text-decoration:none">Try for free</a><br><a href="/login" style="text-decoration:none">Login</a><br><a href="/privacy" style="text-decoration:none">Privacy policy</a><br><a href="/terms" style="text-decoration:none">Terms of service</a></div>
   <div>© ${new Date().getFullYear()} Leanova. All rights reserved.</div></div></footer>`;
 }
 
